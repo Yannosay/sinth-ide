@@ -69,7 +69,7 @@ export const SINTH_TYPES: readonly string[] = ['str', 'num', 'bool', 'obj', 'ui'
 
 export const SINTH_KEYWORDS: readonly string[] = [
   'import', 'from', 'as', 'extern', 'export', 'private', 'component', 'function', 'async', 'await', 'var', 'const',
-  'computed', 'persist', 'bind', 'if', 'elif', 'else', 'for', 'in', 'key', 'while', 'try', 'catch', 'finally', 'throw', 'return', 'break', 'continue', 'watch',
+  'computed', 'persist', 'bind', 'if', 'elif', 'else', 'for', 'in', 'key', 'while', 'try', 'catch', 'finally', 'throw', 'return', 'break', 'continue', 'watch', 'match',
   'onMount', 'onDestroy', 'style', 'script', 'global', 'lang', 'and', 'or', 'not', 'new', 'typeof', 'custom-element',
 ]
 
