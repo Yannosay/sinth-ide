@@ -12,6 +12,7 @@ import IconButton from '@/components/ui/IconButton.vue'
 import BrandMark from '@/components/chrome/BrandMark.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import { useSettingsStore } from '@/stores/settings'
+import { useNoticesStore } from '@/stores/notices'
 
 const emit = defineEmits<{ (e: 'open-command-palette'): void; (e: 'quick-open'): void; (e: 'open-folder'): void }>()
 
@@ -22,6 +23,7 @@ const tasks = useTasksStore()
 const preview = usePreviewStore()
 const settings = useSettingsStore()
 
+const notices = useNoticesStore()
 const menu = ref<{ x: number; y: number } | null>(null)
 const menuItems = computed(() => {
   const recent = settings.recentFolders.filter(p => p !== workspace.rootPath).slice(0, 6)
@@ -44,7 +46,7 @@ async function onMenu(id: string): Promise<void> {
     return
   }
   const path = id.slice('recent:'.length)
-  try { await workspace.openFolder(path); settings.pushRecentFolder(path) } catch (err) { console.error('[titlebar]', err) }
+  try { await workspace.openFolder(path); settings.pushRecentFolder(path) } catch (err) { notices.error('Could not open the folder', err) }
 }
 
 const windowTitle = computed(() => [editor.activeTab?.name, workspace.rootName, 'Sinth IDE'].filter(Boolean).join(' · '))
@@ -52,6 +54,19 @@ watch(windowTitle, t => { document.title = t; void getCurrentWindow().setTitle(t
 
 const primary = computed(() => project.actions.find(a => a.kind === 'run') ?? null)
 const secondary = computed(() => project.actions.filter(a => a !== primary.value))
+const active = computed(() => secondary.value.filter(running))
+const actionMenu = ref<{ x: number; y: number } | null>(null)
+const actionItems = computed(() => secondary.value.map(a => ({ id: a.id, label: running(a) && isServer(a) ? `Stop ${a.label.toLowerCase()}` : a.label, hint: [a.program, ...a.args].join(' ') })))
+
+function openActions(e: MouseEvent): void {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  actionMenu.value = { x: r.left, y: r.bottom + 4 }
+}
+
+function onAction(id: string): void {
+  const action = secondary.value.find(a => a.id === id)
+  if (action) project.runAction(action)
+}
 const serverUrl = computed(() => tasks.running.find(t => t.url)?.url ?? null)
 
 function running(a: ProjectAction): boolean { return !!tasks.byAction(a.id) }
@@ -96,7 +111,7 @@ async function close(): Promise<void> { await getCurrentWindow().close() }
           <span>{{ running(primary) ? 'Stop' : primary.label }}</span>
         </button>
         <button
-          v-for="a in secondary"
+          v-for="a in active"
           :key="a.id"
           type="button"
           class="action"
@@ -108,6 +123,9 @@ async function close(): Promise<void> { await getCurrentWindow().close() }
           <span v-if="running(a) && !isServer(a)" class="action__spinner" aria-hidden="true" />
           <svg v-else-if="running(a)" viewBox="0 0 24 24" width="9" height="9" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5" /></svg>
           <span>{{ running(a) && isServer(a) ? `Stop ${a.label.toLowerCase()}` : a.label }}</span>
+        </button>
+        <button v-if="secondary.length" class="action" type="button" title="Build, check, deploy" aria-label="More actions" aria-haspopup="menu" @click="openActions">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
         </button>
         <button v-if="serverUrl" class="titlebar__url" type="button" :title="`Open ${serverUrl} in your browser`" @click="openUrl(serverUrl)">
           <span class="titlebar__live" aria-hidden="true" />{{ serverUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') }}
@@ -132,6 +150,7 @@ async function close(): Promise<void> { await getCurrentWindow().close() }
       <button class="win" type="button" aria-label="Maximize" @click="toggleMaximize"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1" /></svg></button>
       <button class="win win--close" type="button" aria-label="Close" @click="close"><svg viewBox="0 0 12 12"><path d="m3 3 6 6M9 3 3 9" /></svg></button>
     </div>
+    <ContextMenu v-if="actionMenu" :x="actionMenu.x" :y="actionMenu.y" :items="actionItems" @select="onAction" @close="actionMenu = null" />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menuItems" @select="onMenu" @close="menu = null" />
   </header>
 </template>
@@ -140,29 +159,29 @@ async function close(): Promise<void> { await getCurrentWindow().close() }
 .titlebar { display: flex; align-items: center; gap: 10px; height: 42px; flex: 0 0 42px; padding-left: 12px; background: var(--bg-0); border-bottom: 1px solid var(--border); user-select: none; }
 .titlebar__left { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 240px; flex-shrink: 0; }
 .titlebar__logo { pointer-events: none; }
-.titlebar__project { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px; border-radius: var(--radius-sm); font-size: 12px; font-weight: 500; color: var(--fg); }
+.titlebar__project { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 500; color: var(--fg); }
 .titlebar__project svg { color: var(--fg-subtle); flex-shrink: 0; }
 .titlebar__project:hover { background: var(--bg-3); }
 .titlebar__actions:empty { display: none; }
 .titlebar__actions { display: flex; align-items: center; gap: 2px; padding-left: 10px; border-left: 1px solid var(--border); height: 22px; flex-shrink: 0; }
-.run { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px 0 10px; margin-right: 6px; border-radius: var(--radius-sm); background: var(--fg); color: var(--bg-0); font-size: 11.5px; font-weight: 500; transition: background 120ms var(--ease); }
+.run { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px 0 10px; margin-right: 6px; border-radius: var(--radius-sm); background: var(--fg); color: var(--bg-0); font-size: 12.5px; font-weight: 500; transition: background 120ms var(--ease); }
 .run:hover { background: var(--accent-hover); }
 .run--stop { background: rgba(248, 113, 113, 0.12); color: var(--error); box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.35); }
 .run--stop:hover { background: rgba(248, 113, 113, 0.2); }
-.action { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: 11.5px; transition: background 120ms var(--ease), color 120ms var(--ease); }
+.action { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: 12.5px; transition: background 120ms var(--ease), color 120ms var(--ease); }
 .action:hover:not(:disabled) { background: var(--bg-3); color: var(--fg); }
 .action:disabled { cursor: default; }
 .action--running { color: var(--fg); background: var(--bg-3); }
 .action--running svg { color: var(--error); }
 .action__spinner { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.titlebar__url { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; margin-left: 4px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); }
+.titlebar__url { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; margin-left: 4px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted); }
 .titlebar__url:hover { background: var(--bg-3); color: var(--fg); }
 .titlebar__live { width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.15); }
-.titlebar__note { font-size: 11.5px; color: var(--fg-muted); padding: 0 6px; white-space: nowrap; }
+.titlebar__note { font-size: 12.5px; color: var(--fg-muted); padding: 0 6px; white-space: nowrap; }
 .titlebar__link { height: 26px; color: var(--accent); }
 .titlebar__center { flex: 1; min-width: 120px; display: flex; justify-content: center; }
-.search { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 380px; min-width: 0; height: 28px; padding: 0 6px 0 10px; border-radius: var(--radius-sm); background: var(--bg-2); border: 1px solid var(--border); color: var(--fg-subtle); font-size: 11.5px; transition: border-color 120ms var(--ease), color 120ms var(--ease); }
+.search { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 380px; min-width: 0; height: 28px; padding: 0 6px 0 10px; border-radius: var(--radius-sm); background: var(--bg-2); border: 1px solid var(--border); color: var(--fg-subtle); font-size: 12.5px; transition: border-color 120ms var(--ease), color 120ms var(--ease); }
 .search:hover { border-color: var(--border-strong); color: var(--fg-muted); }
 .search > span { flex: 1; text-align: left; }
 .titlebar__right { display: flex; align-items: center; gap: 2px; height: 100%; flex-shrink: 0; }

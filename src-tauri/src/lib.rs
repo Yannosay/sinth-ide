@@ -1,7 +1,9 @@
 mod commands;
 mod state;
 
+use commands::launch::{paths_from_args, request_open, LaunchPaths};
 use state::TerminalState;
+use tauri::Manager;
 
 /// GUI apps on macOS and Linux start with a minimal PATH, so Node.js installed through
 /// Homebrew, nvm, fnm or Volta would not be found. Ask the login shell for the real PATH.
@@ -32,14 +34,23 @@ pub fn run() {
     #[cfg(unix)]
     inherit_login_shell_path();
     tauri::Builder::default()
-        .plugin(tauri_plugin_os::init())
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            request_open(app, paths_from_args(argv, std::path::Path::new(&cwd)));
+        }))
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(TerminalState::new())
+        .manage(LaunchPaths::default())
+        .setup(|app| {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            request_open(app.handle(), paths_from_args(std::env::args(), &cwd));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            commands::launch::take_launch_paths,
+            commands::launch::describe_path,
             commands::fs::read_directory_tree,
             commands::fs::read_directory,
             commands::fs::read_text_file,
@@ -63,6 +74,15 @@ pub fn run() {
             commands::sinth::sinth_check,
             commands::sinth::resolve_sinth,
         ])
-        .run(tauri::generate_context!())
-        .expect("fatal: tauri runtime initialization failed");
+        .build(tauri::generate_context!())
+        .expect("fatal: tauri runtime initialization failed")
+        .run(|app, event| match event {
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => {
+                let paths = urls.iter().filter_map(|u| u.to_file_path().ok()).map(|p| p.to_string_lossy().into_owned()).collect();
+                request_open(app, paths);
+            }
+            tauri::RunEvent::Exit => app.state::<TerminalState>().kill_all(),
+            _ => {}
+        });
 }

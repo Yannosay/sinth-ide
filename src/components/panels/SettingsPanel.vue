@@ -5,6 +5,7 @@ import { useUpdaterStore } from '@/stores/updater'
 import { platformShortcut } from '@/composables/useShortcutRouter'
 import Select from '@/components/ui/Select.vue'
 import Toggle from '@/components/ui/Toggle.vue'
+import SinthVersionSection from './SinthVersionSection.vue'
 import FormRow from '@/components/ui/FormRow.vue'
 
 const settings = useSettingsStore()
@@ -22,9 +23,7 @@ const updateHint = computed(() => {
 })
 
 const themeOptions = [
-  { value: 'dark', label: 'Sinth' },
-  { value: 'midnight', label: 'Midnight' },
-  { value: 'slate', label: 'Slate Teal' },
+  { value: 'dark', label: 'Dark' },
   { value: 'light', label: 'Light' }
 ]
 
@@ -55,6 +54,10 @@ function onThemeUpdate(v: string): void {
         <FormRow label="Theme">
           <Select :model-value="settings.theme" :options="themeOptions" @update:model-value="onThemeUpdate" />
         </FormRow>
+      </section>
+      <section class="group">
+        <h3 class="group__title">Sinth</h3>
+        <SinthVersionSection />
       </section>
       <section class="group">
         <h3 class="group__title">Editor</h3>
@@ -100,20 +103,16 @@ function onThemeUpdate(v: string): void {
         </FormRow>
       </section>
       <section class="group">
-        <h3 class="group__title">Window</h3>
-        <FormRow label="Activity bar"><Toggle v-model="settings.activityBarVisible" /></FormRow>
-        <FormRow label="Status bar"><Toggle v-model="settings.statusBarVisible" /></FormRow>
-      </section>
-      <section class="group">
         <h3 class="group__title">Keyboard</h3>
         <div class="shortcuts">
-          <div class="shortcut"><span>Command Palette</span><kbd>{{ platformShortcut('Ctrl+Shift+P') }}</kbd></div>
+          <div class="shortcut"><span>Commands</span><kbd>{{ platformShortcut('Ctrl+Shift+P') }}</kbd></div>
           <div class="shortcut"><span>Quick Open</span><kbd>{{ platformShortcut('Ctrl+P') }}</kbd></div>
           <div class="shortcut"><span>Save</span><kbd>{{ platformShortcut('Ctrl+S') }}</kbd></div>
           <div class="shortcut"><span>Save All</span><kbd>{{ platformShortcut('Ctrl+Shift+S') }}</kbd></div>
           <div class="shortcut"><span>Open Folder</span><kbd>{{ platformShortcut('Ctrl+Shift+O') }}</kbd></div>
           <div class="shortcut"><span>Toggle Terminal</span><kbd>{{ platformShortcut('Ctrl+`') }}</kbd></div>
           <div class="shortcut"><span>New Terminal</span><kbd>{{ platformShortcut('Ctrl+Shift+`') }}</kbd></div>
+          <div class="shortcut"><span>Close Tab</span><kbd>{{ platformShortcut('Ctrl+W') }}</kbd></div>
           <div class="shortcut"><span>Toggle Sidebar</span><kbd>{{ platformShortcut('Ctrl+B') }}</kbd></div>
           <div class="shortcut"><span>Search in Folder</span><kbd>{{ platformShortcut('Ctrl+Shift+F') }}</kbd></div>
           <div class="shortcut"><span>Toggle Preview</span><kbd>{{ platformShortcut('Ctrl+Shift+V') }}</kbd></div>
@@ -130,16 +129,16 @@ function onThemeUpdate(v: string): void {
 <style scoped>
 .panel { display: flex; flex-direction: column; height: 100%; background: var(--bg-1); }
 .panel__header { display: flex; align-items: center; height: 32px; flex: 0 0 32px; padding: 0 12px; border-bottom: 1px solid var(--border); }
-.panel__title { font-size: 12px; font-weight: 500; color: var(--fg); }
+.panel__title { font-size: 13px; font-weight: 500; color: var(--fg); }
 .panel__body { flex: 1; overflow: auto; min-height: 0; padding: 12px; }
 .group + .group { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
-.group__title { margin: 0 0 6px; font-size: 12px; font-weight: 500; color: var(--fg); }
-.input { padding: 4px 8px; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--fg); font: inherit; font-size: 12px; width: 100%; max-width: 260px; }
+.group__title { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--fg); }
+.input { padding: 4px 8px; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--fg); font: inherit; font-size: 13px; width: 100%; max-width: 260px; }
 .input:focus { outline: none; border-color: var(--accent); }
 .input--sm { width: 64px; max-width: 64px; }
-.unit { font-size: 11px; color: var(--fg-subtle); }
+.unit { font-size: 12px; color: var(--fg-subtle); }
 .shortcuts { display: flex; flex-direction: column; gap: 4px; }
-.shortcut { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; font-size: 12px; }
-.shortcut kbd { font-family: var(--font-mono); font-size: 11px; background: var(--bg-3); border: 1px solid var(--border); border-radius: 3px; padding: 1px 6px; color: var(--fg-muted); }
-.mono { font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); }
+.shortcut { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; font-size: 13px; }
+.shortcut kbd { font-family: var(--font-mono); font-size: 12px; background: var(--bg-3); border: 1px solid var(--border); border-radius: 3px; padding: 1px 6px; color: var(--fg-muted); }
+.mono { font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted); }
 </style>

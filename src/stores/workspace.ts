@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { basename, dirname, joinPath, pathKey } from '@/lib/paths'
 
 export interface FileNode {
   name: string
@@ -21,9 +22,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const error = ref<string | null>(null)
 
   const rootName = computed(() => {
-    if (!rootPath.value) return null
-    const parts = rootPath.value.split(/[\\/]/)
-    return parts[parts.length - 1] || rootPath.value
+    return rootPath.value ? basename(rootPath.value) : null
   })
 
   const selectedNode = computed<FileNode | null>(() => {
@@ -33,7 +32,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   function findNode(nodes: FileNode[], path: string): FileNode | null {
     for (const n of nodes) {
-      if (n.path === path) return n
+      if (pathKey(n.path) === pathKey(path)) return n
       if (n.children) {
         const hit = findNode(n.children, path)
         if (hit) return hit
@@ -84,17 +83,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
-  async function reloadNode(path: string): Promise<void> {
-    const node = findNode(tree.value, path)
-    if (!node || !node.isDirectory) return
-    try {
-      node.children = await invoke<FileNode[]>('read_directory', { path })
-      node.hasChildren = (node.children?.length ?? 0) > 0
-    } catch (err) {
-      console.error('[workspace] reload failed:', err)
-    }
-  }
-
   async function toggle(path: string): Promise<void> {
     const next = new Set(expanded.value)
     if (next.has(path)) next.delete(path)
@@ -112,44 +100,37 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function isExpanded(path: string): boolean { return expanded.value.has(path) }
   function select(path: string | null): void { selected.value = path }
 
-  function parentDirectoryOf(path: string): string {
-    const normalized = path.replace(/[\\/]+$/, '')
-    const idx = Math.max(normalized.lastIndexOf('\\'), normalized.lastIndexOf('/'))
-    return idx > 0 ? normalized.slice(0, idx) : normalized
-  }
-
-  function joinPath(base: string, name: string): string {
-    const sep = base.includes('\\') ? '\\' : '/'
-    return base.replace(/[\\/]+$/, '') + sep + name
+  async function reveal(folder: string): Promise<void> {
+    expanded.value = new Set(expanded.value).add(folder)
+    await refresh()
   }
 
   async function createFile(parentDir: string, name: string): Promise<string> {
     const full = joinPath(parentDir, name)
     await invoke('create_file', { path: full, content: '' })
-    await reloadNode(parentDir)
+    await reveal(parentDir)
     return full
   }
 
   async function createFolder(parentDir: string, name: string): Promise<string> {
     const full = joinPath(parentDir, name)
     await invoke('create_directory', { path: full })
-    await reloadNode(parentDir)
+    await reveal(parentDir)
     return full
   }
 
   async function rename(fromPath: string, newName: string): Promise<string> {
-    const parent = parentDirectoryOf(fromPath)
-    const full = joinPath(parent, newName)
+    const full = joinPath(dirname(fromPath), newName)
+    if (full === fromPath) return full
     await invoke('rename_path', { from: fromPath, to: full })
-    await reloadNode(parent)
+    if (expanded.value.has(fromPath)) expanded.value = new Set([...expanded.value].map(p => p === fromPath ? full : p))
+    await refresh()
     return full
   }
 
   async function remove(path: string): Promise<void> {
-    const parent = parentDirectoryOf(path)
     await invoke('delete_path', { path })
-    await reloadNode(parent)
-    if (selected.value === path) selected.value = null
+    await refresh()
   }
 
   function close(): void {
@@ -162,8 +143,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     rootPath, rootName, tree, selected, selectedNode, loading, error,
-    openFolder, refresh, reloadNode, toggle, isExpanded, select,
-    createFile, createFolder, rename, remove, close,
-    parentDirectoryOf, joinPath
+    openFolder, refresh, toggle, isExpanded, select,
+    createFile, createFolder, rename, remove, close
   }
 })

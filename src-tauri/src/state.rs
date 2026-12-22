@@ -23,6 +23,16 @@ impl TerminalState {
             sessions: Arc::new(Mutex::new(HashMap::new())),
         }
     }
+
+    /// Ends every shell, so closing the window does not leave dev servers running.
+    pub fn kill_all(&self) {
+        let Ok(mut sessions) = self.sessions.lock() else { return };
+        for (_, session) in sessions.drain() {
+            if let Ok(mut child) = session.child.lock() {
+                let _ = child.kill();
+            }
+        }
+    }
 }
 
 impl Default for TerminalState {

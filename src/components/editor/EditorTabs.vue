@@ -38,7 +38,7 @@ function onClose(e: MouseEvent, id: string): void {
 .tabs { display: flex; align-items: stretch; height: 34px; flex: 0 0 34px; background: var(--bg-1); border-bottom: 1px solid var(--border); }
 .tabs__scroll { flex: 1; display: flex; overflow-x: auto; scrollbar-width: none; }
 .tabs__scroll::-webkit-scrollbar { display: none; }
-.tab { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; min-width: 100px; max-width: 220px; border-right: 1px solid var(--border); cursor: pointer; color: var(--fg-muted); font-size: 11.5px; position: relative; transition: background 100ms, color 100ms; }
+.tab { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; min-width: 100px; max-width: 220px; border-right: 1px solid var(--border); cursor: pointer; color: var(--fg-muted); font-size: 12.5px; position: relative; transition: background 100ms, color 100ms; }
 .tab:hover { background: var(--bg-2); color: var(--fg); }
 .tab--active { background: var(--bg-0); color: var(--fg); }
 .tab--active::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--bg-0); }

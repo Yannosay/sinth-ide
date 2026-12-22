@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { pathKey } from '@/lib/paths'
 
 export interface SinthDiagnostic {
   severity: 'error' | 'warning'
@@ -16,10 +17,6 @@ interface CheckResult {
   warnings: SinthDiagnostic[]
 }
 
-export function normalizePath(p: string): string {
-  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-}
-
 export const useDiagnosticsStore = defineStore('diagnostics', () => {
   const items = ref<SinthDiagnostic[]>([])
   const running = ref(false)
@@ -31,8 +28,8 @@ export const useDiagnosticsStore = defineStore('diagnostics', () => {
   const warningCount = computed(() => items.value.filter(d => d.severity === 'warning').length)
 
   function forFile(path: string): SinthDiagnostic[] {
-    const key = normalizePath(path)
-    return items.value.filter(d => d.loc && normalizePath(d.loc.file) === key)
+    const key = pathKey(path)
+    return items.value.filter(d => d.loc && pathKey(d.loc.file) === key)
   }
 
   async function check(root: string): Promise<void> {

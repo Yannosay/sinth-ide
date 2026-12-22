@@ -89,7 +89,7 @@ function start(): void { if (devAction.value) project.runAction(devAction.value)
 <style scoped>
 .preview { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--bg-1); border-left: 1px solid var(--border); }
 .preview__bar { display: flex; align-items: center; gap: 4px; height: 36px; flex: 0 0 36px; padding: 0 6px; border-bottom: 1px solid var(--border); }
-.preview__address { flex: 1; min-width: 0; display: flex; align-items: center; height: 24px; padding: 0 10px; border-radius: var(--radius-sm); background: var(--bg-0); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 11px; }
+.preview__address { flex: 1; min-width: 0; display: flex; align-items: center; height: 24px; padding: 0 10px; border-radius: var(--radius-sm); background: var(--bg-0); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 12px; }
 .preview__address:focus-within { border-color: var(--accent); }
 .preview__origin { color: var(--fg-subtle); white-space: nowrap; }
 .preview__path { flex: 1; min-width: 0; background: none; border: none; outline: none; color: var(--fg); font: inherit; padding: 0; }
@@ -103,5 +103,5 @@ function start(): void { if (devAction.value) project.runAction(devAction.value)
 @keyframes preview-load { from { background-position: -50% 0; } to { background-position: 150% 0; } }
 .preview__empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; background: var(--bg-1); }
 .preview__title { margin: 0; font-size: 13px; font-weight: 500; color: var(--fg); }
-.preview__text { margin: 0 0 8px; max-width: 280px; font-size: 11.5px; line-height: 1.6; color: var(--fg-muted); }
+.preview__text { margin: 0 0 8px; max-width: 280px; font-size: 12.5px; line-height: 1.6; color: var(--fg-muted); }
 </style>

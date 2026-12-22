@@ -2,6 +2,9 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useConfirmStore } from './confirm'
+import { useNoticesStore } from './notices'
+import { useSettingsStore } from './settings'
+import { basename, isInside, pathKey } from '@/lib/paths'
 
 export interface EditorTab {
   id: string
@@ -32,9 +35,9 @@ const LANGUAGE_MAP: ReadonlyArray<readonly [string, string]> = [
   ['.scss', 'scss'], ['.sass', 'scss'],
   ['.md', 'markdown'], ['.markdown', 'markdown'],
   ['.rs', 'rust'],
-  ['.toml', 'ini'],
+  ['.toml', 'ini'], ['.ini', 'ini'], ['.env', 'ini'],
   ['.yaml', 'yaml'], ['.yml', 'yaml'],
-  ['.xml', 'xml'],
+  ['.xml', 'xml'], ['.svg', 'xml'], ['.vue', 'html'],
   ['.sh', 'shell'], ['.bash', 'shell'], ['.zsh', 'shell'],
   ['.ps1', 'powershell'],
   ['.py', 'python']
@@ -44,11 +47,6 @@ export function languageForPath(path: string): string {
   const lower = path.toLowerCase()
   for (const [ext, lang] of LANGUAGE_MAP) if (lower.endsWith(ext)) return lang
   return 'plaintext'
-}
-
-export function basename(path: string): string {
-  const parts = path.split(/[\\/]/)
-  return parts[parts.length - 1] || path
 }
 
 export function detectLineEnding(content: string): 'lf' | 'crlf' {
@@ -61,11 +59,13 @@ export const useEditorStore = defineStore('editor', () => {
   const cursorLine = ref(1)
   const cursorColumn = ref(1)
   const selectionLength = ref(0)
+  /** Position the editor jumps to once the active tab is shown. */
+  const reveal = ref<{ line: number; column: number } | null>(null)
 
   const activeTab = computed<EditorTab | null>(() => tabs.value.find(t => t.id === activeTabId.value) ?? null)
 
   function openFile(path: string, content: string, readonly = false): EditorTab {
-    const existing = tabs.value.find(t => t.path === path)
+    const existing = tabs.value.find(t => pathKey(t.path) === pathKey(path))
     if (existing) { activeTabId.value = existing.id; return existing }
     const tab: EditorTab = {
       id: nextId(),
@@ -82,6 +82,35 @@ export const useEditorStore = defineStore('editor', () => {
     tabs.value.push(tab)
     activeTabId.value = tab.id
     return tab
+  }
+
+  /** Opens a file from disk, optionally at a position. Every "open" in the app goes through here. */
+  async function openPath(path: string, position?: { line: number; column?: number }): Promise<boolean> {
+    try {
+      const open = tabs.value.find(t => pathKey(t.path) === pathKey(path))
+      if (open) activeTabId.value = open.id
+      else openFile(path, await invoke<string>('read_text_file', { path }))
+      useSettingsStore().pushRecentFile(path)
+      if (position) reveal.value = { line: position.line, column: position.column ?? 1 }
+      return true
+    } catch (err) {
+      useNoticesStore().error(`Could not open ${basename(path)}`, err)
+      return false
+    }
+  }
+
+  /** Follows a file or folder that was renamed in the explorer. */
+  function movePath(from: string, to: string): void {
+    for (const tab of tabs.value) {
+      if (pathKey(tab.path) !== pathKey(from) && !isInside(tab.path, from)) continue
+      tab.path = to + tab.path.slice(from.length)
+      tab.name = basename(tab.path)
+      tab.language = languageForPath(tab.path)
+    }
+  }
+
+  function closeUnder(path: string): void {
+    for (const tab of [...tabs.value]) if (pathKey(tab.path) === pathKey(path) || isInside(tab.path, path)) closeTab(tab.id)
   }
 
   function closeTab(id: string): void {
@@ -147,7 +176,7 @@ export const useEditorStore = defineStore('editor', () => {
     })
     if (choice === 'cancel') return false
     if (choice === 'save') {
-      try { for (const t of dirty) await saveTab(t.id) } catch (err) { console.error('[editor] save failed:', err); return false }
+      try { for (const t of dirty) await saveTab(t.id) } catch (err) { useNoticesStore().error('Could not save', err); return false }
     }
     return true
   }
@@ -182,8 +211,8 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   return {
-    tabs, activeTabId, activeTab, cursorLine, cursorColumn, selectionLength,
-    openFile, closeTab, closeAll, setActive, updateContent, markSaved,
+    tabs, activeTabId, activeTab, cursorLine, cursorColumn, selectionLength, reveal,
+    openFile, openPath, movePath, closeUnder, closeTab, closeAll, setActive, updateContent, markSaved,
     saveTab, settleUnsaved, requestClose, requestCloseAll, syncFromDisk
   }
 })

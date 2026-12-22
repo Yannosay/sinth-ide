@@ -2,11 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
+import { joinPath, relativePath } from '@/lib/paths'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useEditorStore } from '@/stores/editor'
 import { useSettingsStore } from '@/stores/settings'
 import { useUpdaterStore } from '@/stores/updater'
-import { useCompilersStore } from '@/stores/compilers'
 import { useProjectStore } from '@/stores/project'
 import { usePreviewStore } from '@/stores/preview'
 import { platformShortcut } from '@/composables/useShortcutRouter'
@@ -36,7 +36,6 @@ const workspace = useWorkspaceStore()
 const editor = useEditorStore()
 const settings = useSettingsStore()
 const updater = useUpdaterStore()
-const compilers = useCompilersStore()
 const project = useProjectStore()
 const preview = usePreviewStore()
 
@@ -53,13 +52,7 @@ async function openFolder(): Promise<void> {
 async function openFile(): Promise<void> {
   const picked = await openDialog({ multiple: false })
   if (typeof picked !== 'string') return
-  await openPath(picked)
-}
-
-async function openPath(path: string): Promise<void> {
-  const content = await invoke<string>('read_text_file', { path })
-  editor.openFile(path, content)
-  settings.pushRecentFile(path)
+  await editor.openPath(picked)
 }
 
 const commands = computed<Command[]>(() => [
@@ -74,10 +67,9 @@ const commands = computed<Command[]>(() => [
   { id: 'file.closeAll', label: 'Close All Tabs', category: 'File', run: () => { void editor.requestCloseAll() } },
   { id: 'view.terminal', label: 'Toggle Terminal', category: 'View', hint: platformShortcut('Ctrl+`'), run: () => window.dispatchEvent(new CustomEvent('sinth:toggle-terminal')) },
   { id: 'view.newTerminal', label: 'New Terminal', category: 'View', hint: platformShortcut('Ctrl+Shift+`'), run: () => window.dispatchEvent(new CustomEvent('sinth:new-terminal')) },
-  { id: 'view.sidebar', label: 'Toggle Sidebar', category: 'View', hint: platformShortcut('Ctrl+B'), run: () => { settings.activityBarVisible = !settings.activityBarVisible } },
+  { id: 'view.sidebar', label: 'Toggle Sidebar', category: 'View', hint: platformShortcut('Ctrl+B'), run: () => { settings.sidebarVisible = !settings.sidebarVisible } },
   { id: 'view.statusBar', label: 'Toggle Status Bar', category: 'View', run: () => { settings.statusBarVisible = !settings.statusBarVisible } },
   { id: 'update.check', label: 'Check for Updates', category: 'Help', run: () => updater.checkForUpdate() },
-  { id: 'compilers.refresh', label: 'Refresh Compiler Versions', category: 'Sinth', run: () => compilers.refreshAvailable(true) },
   { id: 'settings.reset', label: 'Reset All Settings', category: 'Settings', run: () => settings.reset() }
 ])
 
@@ -108,7 +100,7 @@ function score(rel: string, q: string): number {
 
 const filteredFiles = computed<FileItem[]>(() => {
   const q = term.value.replace(/\\/g, '/')
-  const recentRel = new Set(settings.recentFiles.map(p => relative(p)))
+  const recentRel = new Set(settings.recentFiles.map(p => relativePath(p, workspace.rootPath)))
   const out: FileItem[] = []
   for (const rel of files.value) {
     const s = q ? score(rel, q) : (recentRel.has(rel) ? 1 : 0)
@@ -121,12 +113,6 @@ const filteredFiles = computed<FileItem[]>(() => {
 })
 
 const count = computed(() => commandMode.value ? filteredCommands.value.length : filteredFiles.value.length)
-
-function relative(path: string): string {
-  const root = (workspace.rootPath ?? '').replace(/\\/g, '/').replace(/\/$/, '') + '/'
-  const p = path.replace(/\\/g, '/')
-  return p.toLowerCase().startsWith(root.toLowerCase()) ? p.slice(root.length) : p
-}
 
 async function loadFiles(): Promise<void> {
   const root = workspace.rootPath
@@ -169,8 +155,7 @@ async function pickFile(f: FileItem): Promise<void> {
   close()
   const root = workspace.rootPath
   if (!root) return
-  const sep = root.includes('\\') ? '\\' : '/'
-  try { await openPath(root.replace(/[\\/]+$/, '') + sep + f.rel.split('/').join(sep)) } catch (err) { console.error('[palette]', err) }
+  await editor.openPath(joinPath(root, f.rel))
 }
 
 function choose(i: number): void {
@@ -255,13 +240,13 @@ function onKeyDown(e: KeyboardEvent): void {
 .palette__input { flex: 1; height: 34px; padding: 0 12px; background: var(--bg-0); border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none; color: var(--fg); font: inherit; font-size: 12.5px; }
 .palette__input:focus { border-color: var(--accent); }
 .palette__list { list-style: none; margin: 0; padding: 4px; overflow-y: auto; }
-.palette__item { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; color: var(--fg); }
+.palette__item { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: var(--radius-sm); cursor: pointer; font-size: 13px; color: var(--fg); }
 .palette__item--selected { background: var(--accent-soft); }
 .palette__category { color: var(--fg-muted); }
 .palette__label { white-space: nowrap; }
-.palette__dir { flex: 1; min-width: 0; font-size: 11px; color: var(--fg-subtle); }
-.palette__hint { margin-left: auto; font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-subtle); white-space: nowrap; }
-.palette__empty { padding: 22px; text-align: center; color: var(--fg-muted); font-size: 11.5px; }
+.palette__dir { flex: 1; min-width: 0; font-size: 12px; color: var(--fg-subtle); }
+.palette__hint { margin-left: auto; font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-subtle); white-space: nowrap; }
+.palette__empty { padding: 22px; text-align: center; color: var(--fg-muted); font-size: 12.5px; }
 .palette-enter-active, .palette-leave-active { transition: opacity 120ms var(--ease); }
 .palette-enter-from, .palette-leave-to { opacity: 0; }
 </style>

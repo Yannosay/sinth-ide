@@ -26,5 +26,5 @@ const active = computed(() => editor.activeTab)
 .editor-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; background: var(--bg-0); }
 .editor-pane__body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .editor-pane__empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--fg-muted); font-size: 13px; gap: 6px; }
-.editor-pane__hint { font-size: 11px; color: var(--fg-subtle); }
+.editor-pane__hint { font-size: 12px; color: var(--fg-subtle); }
 </style>

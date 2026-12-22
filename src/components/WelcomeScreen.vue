@@ -8,6 +8,8 @@ import { useSettingsStore } from '@/stores/settings'
 import { useCompilersStore } from '@/stores/compilers'
 import { useProjectStore } from '@/stores/project'
 import { useTasksStore } from '@/stores/tasks'
+import { useNoticesStore } from '@/stores/notices'
+import { basename, joinPath } from '@/lib/paths'
 import { platformShortcut } from '@/composables/useShortcutRouter'
 import BrandMark from '@/components/chrome/BrandMark.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -37,11 +39,6 @@ const creatingDir = ref<string | null>(null)
 const nameValid = computed(() => /^[A-Za-z0-9][\w.-]*$/.test(name.value.trim()))
 const target = computed(() => parent.value ? joinPath(parent.value, name.value.trim()) : null)
 
-function joinPath(base: string, child: string): string {
-  const sep = base.includes('\\') ? '\\' : '/'
-  return base.replace(/[\\/]+$/, '') + sep + child
-}
-
 async function openFolder(): Promise<void> {
   const picked = await openDialog({ directory: true, multiple: false })
   if (typeof picked !== 'string') return
@@ -51,7 +48,10 @@ async function openFolder(): Promise<void> {
 
 async function openRecent(path: string): Promise<void> {
   try { await workspace.openFolder(path); settings.pushRecentFolder(path) }
-  catch { settings.recentFolders = settings.recentFolders.filter(p => p !== path) }
+  catch (err) {
+    settings.recentFolders = settings.recentFolders.filter(p => p !== path)
+    useNoticesStore().error('Could not open the folder', err)
+  }
 }
 
 async function chooseParent(): Promise<void> {
@@ -95,7 +95,7 @@ watch(() => tasks.byAction('create'), async (now, before) => {
       <header class="welcome__head">
         <BrandMark :size="40" />
         <h1 class="welcome__title">Sinth IDE</h1>
-        <p class="welcome__lead">Write a page, press Run, and see it beside your code. Checks, builds and deploys are one click away.</p>
+        <p class="welcome__lead">Write a page, press Run, and see it beside your code.</p>
       </header>
 
       <div class="welcome__grid">
@@ -120,7 +120,7 @@ watch(() => tasks.byAction('create'), async (now, before) => {
           <h2 class="welcome__section">Recent</h2>
           <p v-if="recent.length === 0" class="welcome__empty">Folders you open show up here.</p>
           <button v-for="p in recent" :key="p" class="welcome__recent" type="button" :title="p" @click="openRecent(p)">
-            <span class="welcome__recent-name truncate">{{ p.split(/[\\/]/).pop() }}</span>
+            <span class="welcome__recent-name truncate">{{ basename(p) }}</span>
             <span class="welcome__recent-path truncate">{{ p }}</span>
           </button>
         </section>
@@ -166,43 +166,43 @@ watch(() => tasks.byAction('create'), async (now, before) => {
 
 <style scoped>
 .welcome { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-0); overflow: auto; }
-.welcome__inner { width: 100%; max-width: 760px; padding: 56px 40px; }
+.welcome__inner { width: 100%; max-width: 680px; padding: 56px 40px; }
 .welcome__head { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; margin-bottom: 48px; }
 .welcome__title { margin: 6px 0 0; font-family: var(--font-brand); font-size: 30px; font-weight: 500; letter-spacing: -0.02em; color: var(--fg); }
 .welcome__lead { margin: 0; max-width: 460px; font-size: 13px; line-height: 1.7; color: var(--fg-muted); }
 .welcome__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 40px; }
 .welcome__col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.welcome__section { margin: 0 0 10px; font-size: 12px; font-weight: 500; color: var(--fg); }
-.welcome__action { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 10px; margin-left: -10px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: 12px; text-align: left; transition: background 120ms var(--ease), color 120ms var(--ease); }
+.welcome__section { margin: 0 0 10px; font-size: 13px; font-weight: 500; color: var(--fg); }
+.welcome__action { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 10px; margin-left: -10px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: 13px; text-align: left; transition: background 120ms var(--ease), color 120ms var(--ease); }
 .welcome__action:hover { background: var(--bg-2); color: var(--fg); }
 .welcome__action svg { color: var(--accent); }
 .welcome__action .kbd { margin-left: auto; }
 .welcome__recent { display: flex; flex-direction: column; gap: 3px; padding: 7px 10px; margin-left: -10px; border-radius: var(--radius-sm); text-align: left; min-width: 0; }
 .welcome__recent:hover { background: var(--bg-2); }
-.welcome__recent-name { font-size: 12px; color: var(--fg); }
-.welcome__recent-path { font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-subtle); }
-.welcome__empty { margin: 0; font-size: 11.5px; color: var(--fg-subtle); }
-.welcome__env { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 11px; color: var(--fg-subtle); }
+.welcome__recent-name { font-size: 13px; color: var(--fg); }
+.welcome__recent-path { font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-subtle); }
+.welcome__empty { margin: 0; font-size: 12.5px; color: var(--fg-subtle); }
+.welcome__env { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 12px; color: var(--fg-subtle); }
 .welcome__env-item { display: inline-flex; align-items: center; gap: 8px; }
 .welcome__node { height: 22px; color: var(--accent); }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--error); }
 .dot--ok { background: var(--success); }
 .create { display: flex; flex-direction: column; gap: 14px; }
-.create__field { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--fg-muted); }
-.create__input { height: 32px; padding: 0 10px; background: var(--bg-0); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--fg); font: inherit; font-size: 12px; outline: none; }
+.create__field { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--fg-muted); }
+.create__input { height: 32px; padding: 0 10px; background: var(--bg-0); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--fg); font: inherit; font-size: 13px; outline: none; }
 .create__input:focus { border-color: var(--accent); }
 .create__input[aria-invalid='true'] { border-color: var(--error); }
 .create__picker { display: flex; align-items: center; text-align: left; color: var(--fg-muted); }
 .create__picker:hover { color: var(--fg); }
 .create__templates { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
-.create__templates legend { margin-bottom: 6px; font-size: 11.5px; color: var(--fg-muted); }
+.create__templates legend { margin-bottom: 6px; font-size: 12.5px; color: var(--fg-muted); }
 .create__template { display: grid; grid-template-columns: 76px 1fr; align-items: baseline; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
 .create__template input { position: absolute; opacity: 0; pointer-events: none; }
 .create__template--on { border-color: var(--accent); background: var(--accent-soft); }
 .create__template:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-.create__template-label { font-size: 12px; color: var(--fg); }
-.create__template-text { font-size: 11px; color: var(--fg-muted); }
-.create__target { margin: 0; font-size: 11px; color: var(--fg-subtle); word-break: break-all; }
+.create__template-label { font-size: 13px; color: var(--fg); }
+.create__template-text { font-size: 12px; color: var(--fg-muted); }
+.create__target { margin: 0; font-size: 12px; color: var(--fg-subtle); word-break: break-all; }
 .create__target .mono { color: var(--fg-muted); }
-.create__error { margin: 0; font-size: 11.5px; color: var(--error); }
+.create__error { margin: 0; font-size: 12.5px; color: var(--error); }
 </style>

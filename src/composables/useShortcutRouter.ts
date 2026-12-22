@@ -11,6 +11,7 @@ export interface ShortcutHandlers {
   onToggleSidebar?: () => void
   onOpenSettings?: () => void
   onSearch?: () => void
+  onExplorer?: () => void
   onOpenFolder?: () => void
   onTogglePreview?: () => void
 }
@@ -31,7 +32,9 @@ export function useShortcutRouter(): void {
   function onKey(e: KeyboardEvent): void {
     const ctrl = e.ctrlKey || e.metaKey
     const shift = e.shiftKey
-    if (!ctrl) return
+    if (!ctrl || e.altKey) return
+    const inTerminal = e.target instanceof Element && !!e.target.closest('.xterm')
+    if (inTerminal && e.code !== 'Backquote' && e.code !== 'Comma' && !(shift && (e.code === 'KeyP' || e.code === 'KeyE' || e.code === 'KeyF'))) return
 
     if (shift && e.code === 'KeyP') { e.preventDefault(); handlers.onCommandPalette?.(); return }
     if (!shift && e.code === 'KeyP') { e.preventDefault(); handlers.onQuickOpen?.(); return }
@@ -41,6 +44,7 @@ export function useShortcutRouter(): void {
     if (e.code === 'Backquote') { e.preventDefault(); if (shift) handlers.onNewTerminal?.(); else handlers.onToggleTerminal?.(); return }
     if (!shift && e.code === 'KeyB') { e.preventDefault(); handlers.onToggleSidebar?.(); return }
     if (e.code === 'Comma') { e.preventDefault(); handlers.onOpenSettings?.(); return }
+    if (shift && e.code === 'KeyE') { e.preventDefault(); handlers.onExplorer?.(); return }
     if (shift && e.code === 'KeyF') { e.preventDefault(); handlers.onSearch?.(); return }
     if (shift && e.code === 'KeyV') { e.preventDefault(); handlers.onTogglePreview?.(); return }
     if (shift && e.code === 'KeyO') { e.preventDefault(); handlers.onOpenFolder?.(); return }

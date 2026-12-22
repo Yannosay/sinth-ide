@@ -36,8 +36,8 @@ export function registerSinthLanguage(monaco: typeof Monaco): void {
     tokenizer: {
       root: [
         { include: '@whitespace' },
-        [/\b(style)(\s+(?:global|scoped|lang\s*=\s*"[a-z]+"|\s)*)?(\{)/, ['keyword', 'keyword', { token: 'delimiter.curly', next: '@styleBlock' }]],
-        [/\b(script)(\s+[^{\n]*)?(\{)/, ['keyword', 'attribute.name', { token: 'delimiter.curly', next: '@scriptBlock' }]],
+        [/\b(style)((?:\s+(?:global|scoped|lang\s*=\s*"[a-z]+"))*\s*)(\{)/, ['keyword', 'keyword', { token: 'delimiter.curly', next: '@styleBlock' }]],
+        [/\b(script)((?:\s[^{\n]*)?)(\{)/, ['keyword', 'attribute.name', { token: 'delimiter.curly', next: '@scriptBlock' }]],
         [/[fF](?=["'])/, { token: 'string.prefix', next: '@fstringStart' }],
         [/"/, { token: 'string.quote', next: '@dstring' }],
         [/'/, { token: 'string.quote', next: '@sstring' }],
@@ -155,26 +155,6 @@ export function registerSinthLanguage(monaco: typeof Monaco): void {
     },
   })
 
-  monaco.editor.defineTheme('sinth-midnight', {
-    base: 'vs-dark', inherit: true, rules,
-    colors: {
-      'editor.background': '#08080f', 'editor.foreground': '#e0e0ee',
-      'editor.lineHighlightBackground': '#1a1a26', 'editorLineNumber.foreground': '#3c3c50',
-      'editorLineNumber.activeForeground': '#8888a0', 'editorCursor.foreground': '#6366f1',
-      'editor.selectionBackground': '#6366f147',
-    },
-  })
-
-  monaco.editor.defineTheme('sinth-slate', {
-    base: 'vs-dark', inherit: true, rules,
-    colors: {
-      'editor.background': '#0d1014', 'editor.foreground': '#e2e6ec',
-      'editor.lineHighlightBackground': '#21262f', 'editorLineNumber.foreground': '#3a4150',
-      'editorLineNumber.activeForeground': '#8f98a8', 'editorCursor.foreground': '#14b8a6',
-      'editor.selectionBackground': '#14b8a647',
-    },
-  })
-
   monaco.editor.defineTheme('sinth-light', {
     base: 'vs', inherit: true,
     rules: [
@@ -199,11 +179,6 @@ export function registerSinthLanguage(monaco: typeof Monaco): void {
   })
 }
 
-export function monacoThemeFor(theme: 'dark' | 'midnight' | 'slate' | 'light'): string {
-  switch (theme) {
-    case 'midnight': return 'sinth-midnight'
-    case 'slate': return 'sinth-slate'
-    case 'light': return 'sinth-light'
-    default: return 'sinth-dark'
-  }
+export function monacoThemeFor(theme: 'dark' | 'light'): string {
+  return theme === 'light' ? 'sinth-light' : 'sinth-dark'
 }

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { computed, ref } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useWorkspaceStore, type FileNode } from '@/stores/workspace'
 import { useEditorStore } from '@/stores/editor'
 import { useSettingsStore } from '@/stores/settings'
+import { useConfirmStore } from '@/stores/confirm'
+import { useNoticesStore } from '@/stores/notices'
+import { basename, dirname } from '@/lib/paths'
 import IconButton from '@/components/ui/IconButton.vue'
 import Spinner from '@/components/ui/Spinner.vue'
 import FileIcon from '@/components/ui/FileIcon.vue'
@@ -13,20 +15,28 @@ import ContextMenu from '@/components/ui/ContextMenu.vue'
 const workspace = useWorkspaceStore()
 const editor = useEditorStore()
 const settings = useSettingsStore()
+const confirm = useConfirmStore()
+const notices = useNoticesStore()
 
 const busy = ref(false)
 const inlineAction = ref<null | { kind: 'file' | 'folder' | 'rename'; parentDir: string; target?: string }>(null)
 const inlineName = ref('')
-const inlineRef = ref<HTMLInputElement | null>(null)
+const vEdit = {
+  mounted(el: HTMLInputElement): void {
+    el.focus()
+    const dot = el.value.lastIndexOf('.')
+    el.setSelectionRange(0, dot > 0 ? dot : el.value.length)
+  },
+}
 const contextMenu = ref<null | { x: number; y: number; path: string; isDirectory: boolean }>(null)
 
 const menuItems = computed(() => {
   if (!contextMenu.value) return []
   const isDir = contextMenu.value.isDirectory
   return [
-    ...(isDir ? [{ id: 'new-file', label: 'New File' }, { id: 'new-folder', label: 'New Folder' }] : []),
+    ...(isDir ? [{ id: 'new-file', label: 'New file' }, { id: 'new-folder', label: 'New folder' }] : []),
     { id: 'rename', label: 'Rename' },
-    { id: 'reveal', label: 'Copy Full Path' },
+    { id: 'reveal', label: 'Copy path' },
     { id: 'delete', label: 'Delete', danger: true }
   ]
 })
@@ -36,7 +46,7 @@ async function pickFolder(): Promise<void> {
   if (typeof picked !== 'string') return
   busy.value = true
   try { await workspace.openFolder(picked); settings.pushRecentFolder(picked) }
-  catch (err) { console.error('[explorer]', err) }
+  catch (err) { notices.error('Could not open the folder', err) }
   finally { busy.value = false }
 }
 
@@ -51,11 +61,7 @@ async function onClickNode(node: FileNode): Promise<void> {
     await workspace.toggle(node.path)
     return
   }
-  try {
-    const content = await invoke<string>('read_text_file', { path: node.path })
-    editor.openFile(node.path, content)
-    settings.pushRecentFile(node.path)
-  } catch (err) { console.error('[explorer]', err) }
+  await editor.openPath(node.path)
 }
 
 function onContextMenu(e: MouseEvent, node: FileNode): void {
@@ -73,17 +79,16 @@ async function onMenuSelect(id: string): Promise<void> {
   if (!ctx) return
 
   if (id === 'new-file' || id === 'new-folder') {
-    const parentDir = ctx.isDirectory ? ctx.path : workspace.parentDirectoryOf(ctx.path)
+    const parentDir = ctx.isDirectory ? ctx.path : dirname(ctx.path)
     inlineAction.value = { kind: id === 'new-file' ? 'file' : 'folder', parentDir }
     inlineName.value = ''
-    setTimeout(() => inlineRef.value?.focus(), 50)
+    if (ctx.isDirectory && !workspace.isExpanded(ctx.path)) await workspace.toggle(ctx.path)
     return
   }
 
   if (id === 'rename') {
-    inlineAction.value = { kind: 'rename', parentDir: workspace.parentDirectoryOf(ctx.path), target: ctx.path }
-    inlineName.value = ctx.path.split(/[\\/]/).pop() ?? ''
-    setTimeout(() => { inlineRef.value?.focus(); inlineRef.value?.select() }, 50)
+    inlineAction.value = { kind: 'rename', parentDir: dirname(ctx.path), target: ctx.path }
+    inlineName.value = basename(ctx.path)
     return
   }
 
@@ -93,11 +98,17 @@ async function onMenuSelect(id: string): Promise<void> {
   }
 
   if (id === 'delete') {
-    const name = ctx.path.split(/[\\/]/).pop() ?? ctx.path
-    const confirmed = window.confirm(`Delete "${name}"? This cannot be undone.`)
-    if (!confirmed) return
-    try { await workspace.remove(ctx.path) }
-    catch (err) { console.error('[explorer]', err) }
+    const choice = await confirm.ask({
+      title: `Delete ${basename(ctx.path)}?`,
+      message: ctx.isDirectory ? 'The folder and everything in it are deleted permanently.' : 'The file is deleted permanently.',
+      choices: [{ id: 'cancel', label: 'Cancel' }, { id: 'delete', label: 'Delete', kind: 'danger' }],
+      cancel: 'cancel',
+    })
+    if (choice !== 'delete') return
+    try {
+      await workspace.remove(ctx.path)
+      editor.closeUnder(ctx.path)
+    } catch (err) { notices.error(`Could not delete ${basename(ctx.path)}`, err) }
     return
   }
 }
@@ -106,36 +117,32 @@ function startNewFileInRoot(): void {
   if (!workspace.rootPath) return
   inlineAction.value = { kind: 'file', parentDir: workspace.rootPath }
   inlineName.value = ''
-  setTimeout(() => inlineRef.value?.focus(), 50)
 }
 
 function startNewFolderInRoot(): void {
   if (!workspace.rootPath) return
   inlineAction.value = { kind: 'folder', parentDir: workspace.rootPath }
   inlineName.value = ''
-  setTimeout(() => inlineRef.value?.focus(), 50)
 }
 
 async function commitInline(): Promise<void> {
   const action = inlineAction.value
   if (!action) return
   const name = inlineName.value.trim()
-  if (!name) { cancelInline(); return }
+  cancelInline()
+  if (!name) return
 
   try {
     if (action.kind === 'file') {
       const created = await workspace.createFile(action.parentDir, name)
-      editor.openFile(created, '')
-      settings.pushRecentFile(created)
+      await editor.openPath(created)
     } else if (action.kind === 'folder') {
       await workspace.createFolder(action.parentDir, name)
     } else if (action.kind === 'rename' && action.target) {
-      await workspace.rename(action.target, name)
+      editor.movePath(action.target, await workspace.rename(action.target, name))
     }
   } catch (err) {
-    console.error('[explorer] inline action failed:', err)
-  } finally {
-    cancelInline()
+    notices.error(action.kind === 'rename' ? 'Could not rename' : `Could not create ${name}`, err)
   }
 }
 
@@ -148,12 +155,6 @@ function onInlineKey(e: KeyboardEvent): void {
   if (e.key === 'Enter') { e.preventDefault(); void commitInline() }
   else if (e.key === 'Escape') { e.preventDefault(); cancelInline() }
 }
-
-onMounted(() => {
-  if (!workspace.rootPath && settings.recentFolders.length > 0) {
-    void workspace.openFolder(settings.recentFolders[0]).catch(() => void 0)
-  }
-})
 
 function indentStyle(depth: number): Record<string, string> {
   return { paddingLeft: `${8 + depth * 14}px` }
@@ -185,13 +186,6 @@ function rowVisibleForInline(parentDir: string): boolean {
   return !!inlineAction.value && inlineAction.value.kind !== 'rename' && inlineAction.value.parentDir === parentDir
 }
 
-function parentInlineDepth(parentDir: string): number | null {
-  for (const row of rows.value) {
-    if (row.node.path === parentDir) return row.depth + 1
-  }
-  if (workspace.rootPath === parentDir) return 0
-  return null
-}
 </script>
 
 <template>
@@ -235,7 +229,7 @@ function parentInlineDepth(parentDir: string): number | null {
           <span class="tree__chevron" />
           <span class="tree__icon" />
           <input
-            ref="inlineRef"
+            v-edit
             v-model="inlineName"
             class="tree__inline"
             :placeholder="inlineAction?.kind === 'folder' ? 'folder name' : 'file name'"
@@ -262,7 +256,7 @@ function parentInlineDepth(parentDir: string): number | null {
             </span>
             <input
               v-if="isRenaming(row.node.path)"
-              ref="inlineRef"
+              v-edit
               v-model="inlineName"
               class="tree__inline"
               @keydown="onInlineKey"
@@ -279,7 +273,7 @@ function parentInlineDepth(parentDir: string): number | null {
             <span class="tree__chevron" />
             <span class="tree__icon" />
             <input
-              ref="inlineRef"
+              v-edit
               v-model="inlineName"
               class="tree__inline"
               :placeholder="inlineAction?.kind === 'folder' ? 'folder name' : 'file name'"
@@ -305,21 +299,21 @@ function parentInlineDepth(parentDir: string): number | null {
 <style scoped>
 .panel { display: flex; flex-direction: column; height: 100%; background: var(--bg-1); }
 .panel__header { display: flex; align-items: center; justify-content: space-between; height: 32px; flex: 0 0 32px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--border); }
-.panel__title { font-size: 12px; font-weight: 500; color: var(--fg); }
+.panel__title { font-size: 13px; font-weight: 500; color: var(--fg); }
 .panel__actions { display: flex; gap: 2px; }
 .panel__body { flex: 1; overflow: auto; min-height: 0; }
 .panel__loading { display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--fg-muted); }
 .panel__empty { padding: 24px 16px; text-align: center; }
 .panel__empty-title { margin: 0 0 4px; font-weight: 600; }
-.panel__empty-hint { margin: 0 0 16px; color: var(--fg-muted); font-size: 12px; }
-.panel__empty-btn { padding: 6px 14px; border-radius: var(--radius-md); background: var(--accent); color: var(--accent-fg); font-weight: 500; font-size: 12px; }
+.panel__empty-hint { margin: 0 0 16px; color: var(--fg-muted); font-size: 13px; }
+.panel__empty-btn { padding: 6px 14px; border-radius: var(--radius-md); background: var(--accent); color: var(--accent-fg); font-weight: 500; font-size: 13px; }
 .panel__empty-btn:hover { background: var(--accent-hover); }
 .panel__recent { list-style: none; margin: 20px 0 0; padding: 0; text-align: left; }
 .panel__recent li + li { margin-top: 4px; }
-.panel__recent-btn { width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--radius-sm); font-size: 12px; color: var(--fg-muted); }
+.panel__recent-btn { width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--radius-sm); font-size: 13px; color: var(--fg-muted); }
 .panel__recent-btn:hover { background: var(--bg-2); color: var(--fg); }
 .tree { padding: 4px 0; }
-.tree__row { display: flex; align-items: center; gap: 4px; height: 22px; cursor: pointer; padding-right: 8px; font-size: 12px; color: var(--fg); transition: background 60ms; }
+.tree__row { display: flex; align-items: center; gap: 4px; height: 22px; cursor: pointer; padding-right: 8px; font-size: 13px; color: var(--fg); transition: background 60ms; }
 .tree__row:hover { background: var(--bg-2); }
 .tree__row--selected { background: var(--accent-soft); }
 .tree__chevron { display: inline-flex; width: 12px; height: 12px; color: var(--fg-subtle); transition: transform 80ms; }
@@ -336,7 +330,7 @@ function parentInlineDepth(parentDir: string): number | null {
   border-radius: 3px;
   color: var(--fg);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   outline: none;
 }
 </style>

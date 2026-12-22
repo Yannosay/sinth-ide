@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 
 const STORAGE_KEY = 'sinth-ide:settings:v1'
 
-export type ThemeName = 'dark' | 'midnight' | 'slate' | 'light'
+export type ThemeName = 'dark' | 'light'
 /** Where Run shows the dev server: the built-in preview, the default browser, or nowhere. */
 export type RunTarget = 'preview' | 'browser' | 'none'
 
@@ -22,10 +22,11 @@ export interface SettingsSnapshot {
   runTarget: RunTarget
   previewWidth: number
   autoCheckUpdates: boolean
-  activityBarVisible: boolean
+  sidebarVisible: boolean
   statusBarVisible: boolean
   sidebarWidth: number
   terminalHeight: number
+  terminalOpen: boolean
   recentFolders: string[]
   recentFiles: string[]
 }
@@ -36,7 +37,7 @@ const DEFAULTS: SettingsSnapshot = {
   editorFontFamily: '',
   editorTabSize: 2,
   editorWordWrap: false,
-  editorMinimap: true,
+  editorMinimap: false,
   editorLineNumbers: true,
   editorRenderWhitespace: 'selection',
   editorBracketPairColorization: true,
@@ -45,10 +46,11 @@ const DEFAULTS: SettingsSnapshot = {
   runTarget: 'preview',
   previewWidth: 520,
   autoCheckUpdates: true,
-  activityBarVisible: true,
+  sidebarVisible: true,
   statusBarVisible: true,
   sidebarWidth: 280,
   terminalHeight: 240,
+  terminalOpen: false,
   recentFolders: [],
   recentFiles: []
 }
@@ -68,14 +70,15 @@ export const useSettingsStore = defineStore('settings', () => {
   const runTarget = ref<RunTarget>(DEFAULTS.runTarget)
   const previewWidth = ref(DEFAULTS.previewWidth)
   const autoCheckUpdates = ref(DEFAULTS.autoCheckUpdates)
-  const activityBarVisible = ref(DEFAULTS.activityBarVisible)
+  const sidebarVisible = ref(DEFAULTS.sidebarVisible)
   const statusBarVisible = ref(DEFAULTS.statusBarVisible)
   const sidebarWidth = ref(DEFAULTS.sidebarWidth)
   const terminalHeight = ref(DEFAULTS.terminalHeight)
+  const terminalOpen = ref(DEFAULTS.terminalOpen)
   const recentFolders = ref<string[]>(DEFAULTS.recentFolders)
   const recentFiles = ref<string[]>(DEFAULTS.recentFiles)
 
-  let hydrated = false
+  const loaded = ref(false)
 
   function snapshot(): SettingsSnapshot {
     return {
@@ -93,10 +96,11 @@ export const useSettingsStore = defineStore('settings', () => {
       runTarget: runTarget.value,
       previewWidth: previewWidth.value,
       autoCheckUpdates: autoCheckUpdates.value,
-      activityBarVisible: activityBarVisible.value,
+      sidebarVisible: sidebarVisible.value,
       statusBarVisible: statusBarVisible.value,
       sidebarWidth: sidebarWidth.value,
       terminalHeight: terminalHeight.value,
+      terminalOpen: terminalOpen.value,
       recentFolders: recentFolders.value,
       recentFiles: recentFiles.value
     }
@@ -107,7 +111,7 @@ export const useSettingsStore = defineStore('settings', () => {
       const raw = localStorage.getItem(STORAGE_KEY)
       if (!raw) return
       const p = JSON.parse(raw) as Partial<SettingsSnapshot>
-      if (p.theme === 'dark' || p.theme === 'midnight' || p.theme === 'slate' || p.theme === 'light') theme.value = p.theme
+      if (p.theme === 'dark' || p.theme === 'light') theme.value = p.theme
       if (typeof p.editorFontSize === 'number') editorFontSize.value = p.editorFontSize
       if (typeof p.editorFontFamily === 'string') editorFontFamily.value = p.editorFontFamily
       if (typeof p.editorTabSize === 'number') editorTabSize.value = p.editorTabSize
@@ -123,16 +127,17 @@ export const useSettingsStore = defineStore('settings', () => {
       else if (legacy.openBrowserOnRun === false) runTarget.value = 'none'
       if (typeof p.previewWidth === 'number' && p.previewWidth >= 280) previewWidth.value = p.previewWidth
       if (typeof p.autoCheckUpdates === 'boolean') autoCheckUpdates.value = p.autoCheckUpdates
-      if (typeof p.activityBarVisible === 'boolean') activityBarVisible.value = p.activityBarVisible
+      if (typeof p.sidebarVisible === 'boolean') sidebarVisible.value = p.sidebarVisible
       if (typeof p.statusBarVisible === 'boolean') statusBarVisible.value = p.statusBarVisible
       if (typeof p.sidebarWidth === 'number') sidebarWidth.value = p.sidebarWidth
       if (typeof p.terminalHeight === 'number') terminalHeight.value = p.terminalHeight
+      if (typeof p.terminalOpen === 'boolean') terminalOpen.value = p.terminalOpen
       if (Array.isArray(p.recentFolders)) recentFolders.value = p.recentFolders.filter(x => typeof x === 'string')
       if (Array.isArray(p.recentFiles)) recentFiles.value = p.recentFiles.filter(x => typeof x === 'string')
     } catch (err) {
       console.warn('[settings] load failed:', err)
     } finally {
-      hydrated = true
+      loaded.value = true
     }
   }
 
@@ -151,12 +156,10 @@ export const useSettingsStore = defineStore('settings', () => {
     runTarget.value = DEFAULTS.runTarget
     previewWidth.value = DEFAULTS.previewWidth
     autoCheckUpdates.value = DEFAULTS.autoCheckUpdates
-    activityBarVisible.value = DEFAULTS.activityBarVisible
+    sidebarVisible.value = DEFAULTS.sidebarVisible
     statusBarVisible.value = DEFAULTS.statusBarVisible
     sidebarWidth.value = DEFAULTS.sidebarWidth
     terminalHeight.value = DEFAULTS.terminalHeight
-    recentFolders.value = []
-    recentFiles.value = []
   }
 
   function pushRecentFolder(p: string): void {
@@ -169,15 +172,15 @@ export const useSettingsStore = defineStore('settings', () => {
 
   watch(
     () => snapshot(),
-    () => { if (hydrated) localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot())) },
+    () => { if (loaded.value) localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot())) },
     { deep: true }
   )
 
   return {
-    theme, editorFontSize, editorFontFamily, editorTabSize, editorWordWrap,
+    loaded, theme, editorFontSize, editorFontFamily, editorTabSize, editorWordWrap,
     editorMinimap, editorLineNumbers, editorRenderWhitespace, editorBracketPairColorization,
     terminalFontSize, terminalShell, runTarget, previewWidth, autoCheckUpdates,
-    activityBarVisible, statusBarVisible, sidebarWidth, terminalHeight,
+    sidebarVisible, statusBarVisible, sidebarWidth, terminalHeight, terminalOpen,
     recentFolders, recentFiles,
     load, reset, pushRecentFolder, pushRecentFile
   }

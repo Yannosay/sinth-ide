@@ -10,7 +10,6 @@ import TitleBar from '@/components/chrome/TitleBar.vue'
 import ActivityBar, { type ActivityView } from '@/components/chrome/ActivityBar.vue'
 import StatusBar from '@/components/chrome/StatusBar.vue'
 import ExplorerPanel from '@/components/panels/ExplorerPanel.vue'
-import CompilersPanel from '@/components/panels/CompilersPanel.vue'
 import SearchPanel from '@/components/panels/SearchPanel.vue'
 import SettingsPanel from '@/components/panels/SettingsPanel.vue'
 import EditorPane from '@/components/editor/EditorPane.vue'
@@ -19,6 +18,7 @@ import CommandPalette from '@/components/dialogs/CommandPalette.vue'
 import UpdateDialog from '@/components/dialogs/UpdateDialog.vue'
 import WelcomeScreen from '@/components/WelcomeScreen.vue'
 import SplitPane from '@/components/ui/SplitPane.vue'
+import Notices from '@/components/ui/Notices.vue'
 import PreviewPane from '@/components/preview/PreviewPane.vue'
 import { usePreviewStore } from '@/stores/preview'
 import { useTasksStore } from '@/stores/tasks'
@@ -31,6 +31,8 @@ import { useDiagnosticsStore } from '@/stores/diagnostics'
 import { useProjectStore } from '@/stores/project'
 import { registerShortcuts } from '@/composables/useShortcutRouter'
 import { useTauriEvent } from '@/composables/useTauriEvent'
+import { useNoticesStore } from '@/stores/notices'
+import { isInside } from '@/lib/paths'
 
 const editor = useEditorStore()
 const workspace = useWorkspaceStore()
@@ -41,6 +43,7 @@ const project = useProjectStore()
 const preview = usePreviewStore()
 const tasks = useTasksStore()
 const confirm = useConfirmStore()
+const notices = useNoticesStore()
 const showWelcome = computed(() => !workspace.rootPath && editor.tabs.length === 0)
 const previewWidth = ref(settings.previewWidth)
 watch(() => settings.previewWidth, v => { previewWidth.value = v })
@@ -69,12 +72,54 @@ function openPalette(prefix: string): void { palettePrefix.value = prefix; palet
 
 async function pickFolder(): Promise<void> {
   const picked = await openDialog({ directory: true, multiple: false })
-  if (typeof picked !== 'string') return
-  await workspace.openFolder(picked)
-  settings.pushRecentFolder(picked)
-  activityView.value = 'explorer'
+  if (typeof picked === 'string') await openFolder(picked)
 }
-const terminalVisible = ref(true)
+
+async function openFolder(path: string): Promise<boolean> {
+  try {
+    await workspace.openFolder(path)
+    settings.pushRecentFolder(workspace.rootPath ?? path)
+    activityView.value = 'explorer'
+    return true
+  } catch (err) {
+    settings.recentFolders = settings.recentFolders.filter(p => p !== path)
+    notices.error('Could not open the folder', err)
+    return false
+  }
+}
+
+/** Opens files and folders from the file manager, the command line or a drop onto the window. */
+async function openExternalPaths(paths: string[]): Promise<void> {
+  for (const path of paths) {
+    try {
+      const target = await invoke<{ isDirectory: boolean; folder: string | null }>('describe_path', { path })
+      if (target.isDirectory) { await openFolder(path); continue }
+      const outside = !workspace.rootPath || (!isInside(path, workspace.rootPath) && editor.tabs.length === 0)
+      if (outside && target.folder) await openFolder(target.folder)
+      await editor.openPath(path)
+    } catch (err) {
+      notices.error('Could not open the file', err)
+    }
+  }
+}
+
+let opening = Promise.resolve()
+function openLaunchPaths(): Promise<void> {
+  opening = opening.then(async () => openExternalPaths(await invoke<string[]>('take_launch_paths'))).catch(err => notices.error('Could not open the file', err))
+  return opening
+}
+
+async function restoreSession(): Promise<void> {
+  await openLaunchPaths()
+  const last = settings.recentFolders[0]
+  if (!workspace.rootPath && last) await openFolder(last)
+}
+
+useTauriEvent('open-paths', () => { void openLaunchPaths() })
+useTauriEvent<{ paths: string[] }>('tauri://drag-drop', event => { void openExternalPaths(event.payload.paths ?? []) })
+
+const terminalVisible = computed({ get: () => settings.terminalOpen, set: v => { settings.terminalOpen = v } })
+const terminalShown = computed(() => terminalVisible.value && (!showWelcome.value || tasks.running.length > 0))
 const terminalHeight = ref(settings.terminalHeight)
 const sidebarWidth = ref(settings.sidebarWidth)
 
@@ -138,6 +183,11 @@ function newTerminal(): void {
 function onToggleTerminalEvent(): void { toggleTerminal() }
 function onNewTerminalEvent(): void { newTerminal() }
 
+function showView(view: ActivityView): void {
+  settings.sidebarVisible = true
+  activityView.value = view
+}
+
 registerShortcuts({
   onCommandPalette: () => openPalette('>'),
   onQuickOpen: () => openPalette(''),
@@ -146,9 +196,10 @@ registerShortcuts({
   onCloseTab: () => { if (editor.activeTabId) void editor.requestClose(editor.activeTabId) },
   onToggleTerminal: toggleTerminal,
   onNewTerminal: newTerminal,
-  onToggleSidebar: () => { settings.activityBarVisible = !settings.activityBarVisible },
-  onOpenSettings: () => { activityView.value = 'settings' },
-  onSearch: () => { activityView.value = 'search' },
+  onToggleSidebar: () => { settings.sidebarVisible = !settings.sidebarVisible },
+  onOpenSettings: () => showView('settings'),
+  onSearch: () => showView('search'),
+  onExplorer: () => showView('explorer'),
   onOpenFolder: () => void pickFolder(),
   onTogglePreview: () => preview.toggle()
 })
@@ -159,6 +210,7 @@ watch(() => settings.sidebarWidth, v => { sidebarWidth.value = v })
 watch(sidebarWidth, v => { settings.sidebarWidth = v })
 
 onMounted(() => {
+  void restoreSession()
   window.addEventListener('focus', onFocus)
   syncTimer = setInterval(() => { void syncWorkspace() }, 2500)
   void getCurrentWindow().onCloseRequested(async event => {
@@ -189,18 +241,17 @@ onUnmounted(() => {
       @open-folder="pickFolder"
     />
     <div class="workbench__body">
-      <ActivityBar v-if="settings.activityBarVisible" v-model:view="activityView" />
+      <ActivityBar :view="activityView" @update:view="showView" />
       <SplitPane
         v-model:size="sidebarWidth"
         direction="horizontal"
         :min="200"
         :max="560"
-        :hide-first="showWelcome && activityView === 'explorer'"
+        :hide-first="!settings.sidebarVisible || (showWelcome && activityView === 'explorer')"
         class="workbench__split"
       >
         <template #first>
           <ExplorerPanel v-if="activityView === 'explorer'" />
-          <CompilersPanel v-else-if="activityView === 'compilers'" />
           <SearchPanel v-else-if="activityView === 'search'" />
           <SettingsPanel v-else-if="activityView === 'settings'" />
         </template>
@@ -222,7 +273,7 @@ onUnmounted(() => {
                 <template #second><PreviewPane /></template>
               </SplitPane>
             </div>
-            <TerminalPane v-show="terminalVisible && (!showWelcome || tasks.running.length > 0)" v-model:height="terminalHeight" />
+            <TerminalPane v-show="terminalShown" :visible="terminalShown" v-model:height="terminalHeight" />
           </div>
         </template>
       </SplitPane>
@@ -235,6 +286,7 @@ onUnmounted(() => {
     <CommandPalette v-model:open="paletteOpen" :prefix="palettePrefix" />
     <UpdateDialog />
     <ConfirmDialog />
+    <Notices />
   </div>
 </template>
 

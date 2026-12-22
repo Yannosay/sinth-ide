@@ -109,7 +109,7 @@ function pick(id: string): void {
 
 .context-menu__sep { height: 1px; margin: 4px 6px; background: var(--border); }
 
-.context-menu__hint { margin-left: auto; padding-left: 16px; max-width: 220px; font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-subtle); }
+.context-menu__hint { margin-left: auto; padding-left: 16px; max-width: 220px; font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-subtle); }
 
 .context-menu__item {
   display: flex;
@@ -118,7 +118,7 @@ function pick(id: string): void {
   text-align: left;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--fg);
   transition: background 80ms;
 }

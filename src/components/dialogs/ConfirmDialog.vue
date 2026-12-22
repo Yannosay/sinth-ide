@@ -27,5 +27,5 @@ const confirm = useConfirmStore()
 </template>
 
 <style scoped>
-.confirm__message { margin: 0; font-size: 12px; line-height: 1.7; color: var(--fg-muted); user-select: text; }
+.confirm__message { margin: 0; font-size: 13px; line-height: 1.7; color: var(--fg-muted); user-select: text; }
 </style>

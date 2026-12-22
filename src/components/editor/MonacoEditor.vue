@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, watch, shallowRef } from 'vue'
-import * as monaco from 'monaco-editor'
-import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
-import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker'
-import cssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker'
-import htmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker'
-import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker'
+import { monaco } from '@/sinth/monaco'
 import { registerSinth, monacoThemeFor } from '@/sinth'
 import { useEditorStore, type EditorTab } from '@/stores/editor'
 import { useSettingsStore } from '@/stores/settings'
@@ -51,9 +46,8 @@ const viewStates = new Map<string, monaco.editor.ICodeEditorViewState | null>()
 function modelFor(tab: EditorTab): monaco.editor.ITextModel {
   let model = models.get(tab.id)
   if (!model || model.isDisposed()) {
-    const uri = monaco.Uri.file(tab.path)
-    model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(tab.content, tab.language, uri)
-    if (model.getValue() !== tab.content) model.setValue(tab.content)
+    const uri = monaco.Uri.file(tab.path).with({ fragment: tab.id })
+    model = monaco.editor.createModel(tab.content, tab.language, uri)
     models.set(tab.id, model)
   }
   return model
@@ -62,7 +56,7 @@ function modelFor(tab: EditorTab): monaco.editor.ITextModel {
 function showTab(next: EditorTab | null, previousId: string | undefined): void {
   const ed = instance.value
   if (!ed) return
-  if (previousId) viewStates.set(previousId, ed.saveViewState())
+  if (previousId && models.has(previousId)) viewStates.set(previousId, ed.saveViewState())
   if (!next) { ed.setModel(null); return }
   ed.setModel(modelFor(next))
   const state = viewStates.get(next.id)
@@ -72,30 +66,7 @@ function showTab(next: EditorTab | null, previousId: string | undefined): void {
   ed.focus()
 }
 
-let workersReady = false
-function setupWorkers(): void {
-  if (workersReady) return
-  workersReady = true
-  ;(self as unknown as { MonacoEnvironment: monaco.Environment }).MonacoEnvironment = {
-    getWorker(_moduleId: string, label: string) {
-      switch (label) {
-        case 'json': return new jsonWorker()
-        case 'css':
-        case 'scss':
-        case 'less': return new cssWorker()
-        case 'html':
-        case 'handlebars':
-        case 'razor': return new htmlWorker()
-        case 'typescript':
-        case 'javascript': return new tsWorker()
-        default: return new editorWorker()
-      }
-    }
-  }
-}
-
 onMounted(() => {
-  setupWorkers()
   registerSinth(monaco)
   if (!container.value) return
 
@@ -112,9 +83,8 @@ onMounted(() => {
     renderWhitespace: settings.editorRenderWhitespace,
     bracketPairColorization: { enabled: settings.editorBracketPairColorization },
     scrollBeyondLastLine: false,
-    smoothScrolling: true,
-    cursorBlinking: 'smooth',
-    cursorSmoothCaretAnimation: 'on',
+    fixedOverflowWidgets: true,
+    stickyScroll: { enabled: false },
     padding: { top: 8, bottom: 8 },
     readOnly: props.tab?.readonly ?? false,
     scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false }
@@ -133,22 +103,22 @@ onMounted(() => {
   instance.value.onDidChangeCursorSelection(e => {
     editor.selectionLength = e.selection.isEmpty() ? 0 : instance.value?.getModel()?.getValueInRange(e.selection).length ?? 0
   })
+  applyMarkers()
+  reveal()
+  instance.value.focus()
 })
 
-function onReveal(e: Event): void {
-  const { line, column } = (e as CustomEvent<{ line: number; column: number }>).detail
-  setTimeout(() => {
-    const ed = instance.value
-    if (!ed) return
-    ed.setPosition({ lineNumber: line, column: column || 1 })
-    ed.revealLineInCenter(line)
-    ed.focus()
-  }, 0)
+function reveal(): void {
+  const ed = instance.value
+  const target = editor.reveal
+  if (!ed || !target) return
+  editor.reveal = null
+  ed.setPosition({ lineNumber: target.line, column: target.column })
+  ed.revealLineInCenter(target.line)
+  ed.focus()
 }
-window.addEventListener('sinth:reveal', onReveal)
 
 onBeforeUnmount(() => {
-  window.removeEventListener('sinth:reveal', onReveal)
   instance.value?.dispose()
   instance.value = null
   for (const m of models.values()) m.dispose()
@@ -156,6 +126,8 @@ onBeforeUnmount(() => {
 })
 
 watch(() => props.tab?.id, (_id, previousId) => showTab(props.tab, previousId))
+
+watch(() => editor.reveal, reveal, { flush: 'post' })
 
 watch(() => editor.tabs.map(t => t.id), ids => {
   for (const [id, model] of models) {
@@ -172,6 +144,11 @@ watch(() => props.tab?.content, next => {
   model.pushEditOperations([], [{ range: model.getFullModelRange(), text: next }], () => null)
 })
 
+watch(() => props.tab?.language, lang => {
+  const model = instance.value?.getModel()
+  if (model && lang && model.getLanguageId() !== lang) monaco.editor.setModelLanguage(model, lang)
+})
+
 watch(() => settings.theme, t => monaco.editor.setTheme(monacoThemeFor(t)))
 watch(() => [diagnostics.revision, props.tab?.path], applyMarkers)
 watch(() => settings.editorFontSize, v => instance.value?.updateOptions({ fontSize: v }))
@@ -182,11 +159,6 @@ watch(() => settings.editorMinimap, v => instance.value?.updateOptions({ minimap
 watch(() => settings.editorLineNumbers, v => instance.value?.updateOptions({ lineNumbers: v ? 'on' : 'off' }))
 watch(() => settings.editorRenderWhitespace, v => instance.value?.updateOptions({ renderWhitespace: v }))
 watch(() => settings.editorBracketPairColorization, v => instance.value?.updateOptions({ bracketPairColorization: { enabled: v } }))
-
-defineExpose({
-  focus: () => instance.value?.focus(),
-  reveal: () => instance.value?.revealLine(editor.cursorLine)
-})
 </script>
 
 <template>

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
 import { useEditorStore } from '@/stores/editor'
 import { isOlder, useCompilersStore } from '@/stores/compilers'
 import { useTasksStore } from '@/stores/tasks'
@@ -8,7 +7,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useUpdaterStore } from '@/stores/updater'
 import { useDiagnosticsStore, type SinthDiagnostic } from '@/stores/diagnostics'
 import { useProjectStore } from '@/stores/project'
-import { useSettingsStore } from '@/stores/settings'
+import { relativePath } from '@/lib/paths'
 
 const props = defineProps<{ terminalVisible: boolean }>()
 const emit = defineEmits<{ (e: 'toggle-terminal'): void }>()
@@ -19,7 +18,6 @@ const workspace = useWorkspaceStore()
 const updater = useUpdaterStore()
 const diagnostics = useDiagnosticsStore()
 const project = useProjectStore()
-const settings = useSettingsStore()
 const tasks = useTasksStore()
 
 watch(() => project.isSinth, v => { if (v) void compilers.refreshAvailable() }, { immediate: true })
@@ -84,6 +82,7 @@ const compilerLabel = computed(() => {
   const c = project.compiler
   if (!c) return null
   if (!c.node) return 'Node.js not found'
+  if (diagnostics.lastError && diagnostics.lastError !== 'NO_COMPILER') return 'Check failed'
   if (!c.entry) return 'Sinth not installed'
   return `Sinth ${c.version ?? ''}`.trim()
 })
@@ -106,25 +105,9 @@ async function installSinth(): Promise<void> {
   }
 }
 
-function relative(file: string): string {
-  const root = workspace.rootPath
-  if (!root) return file
-  const norm = (p: string): string => p.replace(/\\/g, '/')
-  const r = norm(root).replace(/\/$/, '') + '/'
-  return norm(file).toLowerCase().startsWith(r.toLowerCase()) ? norm(file).slice(r.length) : norm(file)
-}
-
 async function openProblem(d: SinthDiagnostic): Promise<void> {
   problemsOpen.value = false
-  if (!d.loc) return
-  try {
-    const content = await invoke<string>('read_text_file', { path: d.loc.file })
-    editor.openFile(d.loc.file, content)
-    settings.pushRecentFile(d.loc.file)
-    window.dispatchEvent(new CustomEvent('sinth:reveal', { detail: { line: d.loc.line, column: d.loc.col } }))
-  } catch (err) {
-    console.error('[problems]', err)
-  }
+  if (d.loc) await editor.openPath(d.loc.file, { line: d.loc.line, column: d.loc.col })
 }
 </script>
 
@@ -148,7 +131,7 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
           <button v-for="(d, i) in diagnostics.items" :key="i" class="problems__row" type="button" @click="openProblem(d)">
             <span class="problems__sev" :class="d.severity === 'error' ? 'problems__sev--error' : 'problems__sev--warn'" />
             <span class="problems__msg">{{ d.message }}<span v-if="d.hint" class="problems__hint">{{ d.hint }}</span></span>
-            <span class="problems__loc">{{ d.loc ? `${relative(d.loc.file)}:${d.loc.line}` : d.code }}</span>
+            <span class="problems__loc">{{ d.loc ? `${relativePath(d.loc.file, workspace.rootPath)}:${d.loc.line}` : d.code }}</span>
           </button>
         </div>
       </span>
@@ -156,7 +139,7 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
         <button v-if="needsCompiler" class="status__item status__item--accent" type="button" :disabled="installing" :title="installError ?? 'Download the latest Sinth compiler from npm'" @click="installSinth">
           {{ installing ? 'Installing Sinth' : installError ? 'Sinth install failed, retry' : 'Install Sinth' }}
         </button>
-        <span v-else class="status__item status__item--static" :title="project.compiler?.entry ?? 'Install Node.js 18 or newer from nodejs.org'">{{ compilerLabel }}</span>
+        <span v-else class="status__item status__item--static" :title="diagnostics.lastError ?? project.compiler?.entry ?? 'Install Node.js 18 or newer from nodejs.org'">{{ compilerLabel }}</span>
         <button
           v-if="newerSinth"
           class="status__item status__item--accent"
@@ -173,7 +156,6 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
       </button>
       <template v-if="editor.activeTab">
         <span class="status__item status__item--static">Ln {{ editor.cursorLine }}, Col {{ editor.cursorColumn }}</span>
-        <span class="status__item status__item--static">UTF-8</span>
         <span v-if="lineEnding" class="status__item status__item--static">{{ lineEnding }}</span>
         <span class="status__item status__item--static">{{ languageLabel }}</span>
       </template>
@@ -188,7 +170,7 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
 </template>
 
 <style scoped>
-.status { position: relative; display: flex; align-items: center; justify-content: space-between; height: 26px; flex: 0 0 26px; background: var(--bg-0); border-top: 1px solid var(--border); font-size: 10.5px; color: var(--fg-muted); padding: 0 6px; user-select: none; }
+.status { position: relative; display: flex; align-items: center; justify-content: space-between; height: 26px; flex: 0 0 26px; background: var(--bg-0); border-top: 1px solid var(--border); font-size: 11.5px; color: var(--fg-muted); padding: 0 6px; user-select: none; }
 .status__left, .status__right { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .status__item { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: var(--radius-sm); white-space: nowrap; }
 .status__item:hover:not(.status__item--static):not(:disabled) { background: var(--bg-2); color: var(--fg); }
@@ -199,14 +181,14 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
 .status__count--warn { color: var(--warning); }
 .status__problems-wrap { position: relative; }
 .problems { position: absolute; bottom: 26px; left: 0; width: min(560px, 80vw); max-height: 320px; overflow: auto; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); z-index: 50; padding: 4px; }
-.problems__head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 6px; font-size: 11px; font-weight: 600; color: var(--fg); }
+.problems__head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--fg); }
 .problems__empty { padding: 10px 8px; color: var(--fg-subtle); }
-.problems__row { display: grid; grid-template-columns: 8px 1fr auto; gap: 8px; align-items: start; width: 100%; padding: 6px 8px; border-radius: var(--radius-sm); text-align: left; font-size: 12px; color: var(--fg); }
+.problems__row { display: grid; grid-template-columns: 8px 1fr auto; gap: 8px; align-items: start; width: 100%; padding: 6px 8px; border-radius: var(--radius-sm); text-align: left; font-size: 13px; color: var(--fg); }
 .problems__row:hover { background: var(--bg-3); }
 .problems__sev { width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; }
 .problems__sev--error { background: var(--error); }
 .problems__sev--warn { background: var(--warning); }
 .problems__msg { display: flex; flex-direction: column; gap: 2px; user-select: text; }
-.problems__hint { color: var(--fg-muted); font-size: 11px; }
-.problems__loc { color: var(--fg-subtle); font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
+.problems__hint { color: var(--fg-muted); font-size: 12px; }
+.problems__loc { color: var(--fg-subtle); font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
 </style>

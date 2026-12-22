@@ -92,7 +92,7 @@ fn build_tree(path: &Path, depth: usize) -> Result<Vec<FileNode>, String> {
 }
 
 /// Windows canonical paths start with `\\?\`; shells, Node and people expect the plain form.
-fn strip_verbatim(p: &str) -> String {
+pub fn strip_verbatim(p: &str) -> String {
     if let Some(rest) = p.strip_prefix(r"\\?\UNC\") {
         return format!(r"\\{rest}");
     }
@@ -127,9 +127,13 @@ pub async fn read_directory(path: String) -> Result<Vec<FileNode>, String> {
 #[tauri::command]
 pub async fn read_text_file(path: String) -> Result<String, String> {
     let p = PathBuf::from(&path);
+    let size = fs::metadata(&p).map_err(|e| format!("read: {e}"))?.len();
+    if size > 16 * 1024 * 1024 {
+        return Err("This file is larger than 16 MB, which is too large for the editor.".into());
+    }
     let bytes = fs::read(&p).map_err(|e| format!("read: {e}"))?;
-    if bytes.len() > 16 * 1024 * 1024 {
-        return Err("file too large to open in editor".into());
+    if bytes.iter().take(8192).any(|b| *b == 0) {
+        return Err("This is a binary file, not text.".into());
     }
     let (decoded, _, _) = encoding_rs::UTF_8.decode(&bytes);
     Ok(decoded.into_owned())
@@ -202,7 +206,7 @@ pub async fn search_in_folder(path: String, query: String, case_sensitive: bool)
                 hits.push(SearchHit {
                     path: entry.path().to_string_lossy().into_owned(),
                     line: idx + 1,
-                    column: col + 1,
+                    column: hay[..col].encode_utf16().count() + 1,
                     preview: line.trim().chars().take(200).collect(),
                 });
                 if hits.len() >= MAX_HITS {

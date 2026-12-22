@@ -10,3 +10,8 @@ declare module '*?worker' {
   const workerConstructor: { new (options?: { name?: string }): Worker }
   export default workerConstructor
 }
+declare module 'monaco-editor/esm/vs/editor/edcore.main' {
+  export * from 'monaco-editor'
+}
+declare module 'monaco-editor/esm/vs/basic-languages/*'
+declare module 'monaco-editor/esm/vs/language/json/monaco.contribution'

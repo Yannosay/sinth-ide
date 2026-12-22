@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useWorkspaceStore, type FileNode } from './workspace'
 import { useSettingsStore } from './settings'
 import { useTasksStore } from './tasks'
+import { joinPath } from '@/lib/paths'
 
 export type ActionKind = 'run' | 'build' | 'preview' | 'check' | 'deploy' | 'test' | 'clean'
 
@@ -29,11 +30,6 @@ export interface ResolvedCompiler {
 type ProjectKind = 'sinth' | 'node' | 'rust' | 'python' | 'go' | null
 
 const isWindows = navigator.userAgent.includes('Windows')
-
-function joinPath(base: string, name: string): string {
-  const sep = base.includes('\\') ? '\\' : '/'
-  return base.replace(/[\\/]+$/, '') + sep + name
-}
 
 async function readText(path: string): Promise<string | null> {
   try { return await invoke<string>('read_text_file', { path }) } catch { return null }
@@ -126,7 +122,7 @@ export const useProjectStore = defineStore('project', () => {
       if (gen !== generation) return
       kind.value = nextKind
       actions.value = next
-      await refreshCompiler()
+      await refreshCompiler(root)
     } finally {
       if (gen === generation) detecting.value = false
     }

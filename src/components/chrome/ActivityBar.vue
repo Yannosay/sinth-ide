@@ -1,5 +1,5 @@
 <script setup lang="ts">
-export type ActivityView = 'explorer' | 'compilers' | 'search' | 'settings'
+export type ActivityView = 'explorer' | 'search' | 'settings'
 
 const view = defineModel<ActivityView>('view', { required: true })
 
@@ -11,7 +11,6 @@ interface ActivityItem {
 
 const items: ActivityItem[] = [
   { id: 'explorer', label: 'Explorer', shortcut: 'Ctrl+Shift+E' },
-  { id: 'compilers', label: 'Sinth versions', shortcut: 'Ctrl+Shift+C' },
   { id: 'search', label: 'Search', shortcut: 'Ctrl+Shift+F' }
 ]
 </script>
@@ -30,10 +29,6 @@ const items: ActivityItem[] = [
       >
         <svg v-if="item.id === 'explorer'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-        </svg>
-        <svg v-else-if="item.id === 'compilers'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m16 18 6-6-6-6" />
-          <path d="m8 6-6 6 6 6" />
         </svg>
         <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="11" cy="11" r="7" />

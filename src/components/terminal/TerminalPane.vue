@@ -13,9 +13,11 @@ import { useSettingsStore } from '@/stores/settings'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useTasksStore } from '@/stores/tasks'
 import { usePreviewStore } from '@/stores/preview'
+import { useNoticesStore } from '@/stores/notices'
 import IconButton from '@/components/ui/IconButton.vue'
 
 const height = defineModel<number>('height', { required: true })
+const props = defineProps<{ visible: boolean }>()
 
 const store = useTerminalStore()
 const settings = useSettingsStore()
@@ -49,7 +51,7 @@ interface Runtime {
   tail: string
 }
 
-const runtimes = ref<Runtime[]>([])
+let runtimes: Runtime[] = []
 // Output that arrives before a terminal's xterm instance exists (the first shell prompt) waits here.
 const pendingOutput = new Map<number, string[]>()
 const exited = new Set<number>()
@@ -79,7 +81,7 @@ async function spawnTerminal(cwdOverride?: string, task: TaskRequest | null = nu
   try {
     id = await invoke<number>('spawn_terminal', { cwd, shell, cols, rows, command: task?.command ?? null })
   } catch (err) {
-    console.error('[terminal] spawn failed:', err)
+    useNoticesStore().error('Could not start a terminal', err)
     return null
   }
 
@@ -119,7 +121,7 @@ async function spawnTerminal(cwdOverride?: string, task: TaskRequest | null = nu
   fit.fit()
 
   term.onData(data => {
-    const rt = runtimes.value.find(r => r.id === id)
+    const rt = runtimes.find(r => r.id === id)
     if (rt) rt.userInteracted = true
     if (!isAlive(id)) {
       if (data === '\r') void restartTerminal(id)
@@ -130,7 +132,7 @@ async function spawnTerminal(cwdOverride?: string, task: TaskRequest | null = nu
 
   term.onResize(({ cols: c, rows: r }) => { void invoke('resize_terminal', { id, cols: c, rows: r }).catch(() => undefined) })
 
-  runtimes.value.push({ id, term, fit, search, container, unlisten: null, cwd, userInteracted: !!task, task, tail: '' })
+  runtimes.push({ id, term, fit, search, container, unlisten: null, cwd, userInteracted: !!task, task, tail: '' })
   if (task) tasks.start(task.actionId, id)
   for (const chunk of pendingOutput.get(id) ?? []) writeOutput(id, chunk)
   pendingOutput.delete(id)
@@ -144,8 +146,8 @@ async function spawnTerminal(cwdOverride?: string, task: TaskRequest | null = nu
 
 function setActive(id: number): void {
   store.setActive(id)
-  for (const rt of runtimes.value) rt.container.style.display = rt.id === id ? 'block' : 'none'
-  const rt = runtimes.value.find(r => r.id === id)
+  for (const rt of runtimes) rt.container.style.display = rt.id === id ? 'block' : 'none'
+  const rt = runtimes.find(r => r.id === id)
   if (rt) {
     rt.term.focus()
     requestAnimationFrame(() => rt.fit.fit())
@@ -155,12 +157,12 @@ function setActive(id: number): void {
 async function closeTerminal(id: number): Promise<void> {
   try { await invoke('kill_terminal', { id }) } catch { void 0 }
   tasks.finish(id)
-  const rt = runtimes.value.find(r => r.id === id)
+  const rt = runtimes.find(r => r.id === id)
   if (rt) {
     rt.unlisten?.()
     rt.term.dispose()
     rt.container.remove()
-    runtimes.value = runtimes.value.filter(r => r.id !== id)
+    runtimes = runtimes.filter(r => r.id !== id)
   }
   store.unregister(id)
   const next = store.activeId
@@ -168,7 +170,7 @@ async function closeTerminal(id: number): Promise<void> {
 }
 
 async function restartTerminal(id: number): Promise<void> {
-  const rt = runtimes.value.find(r => r.id === id)
+  const rt = runtimes.find(r => r.id === id)
   if (!rt) return
   const cwd = rt.cwd || workspace.rootPath || ''
   const task = rt.task
@@ -178,7 +180,7 @@ async function restartTerminal(id: number): Promise<void> {
 
 /** Writes output and, for Run and Preview tasks, opens the server address once it is printed. */
 function writeOutput(id: number, data: string): void {
-  const rt = runtimes.value.find(r => r.id === id)
+  const rt = runtimes.find(r => r.id === id)
   if (!rt) return
   rt.term.write(data)
   const running = tasks.byTerminal(id)
@@ -197,7 +199,7 @@ async function runTask(task: TaskRequest): Promise<void> {
     setActive(running.terminalId)
     return
   }
-  const stale = runtimes.value.find(r => r.task?.actionId === task.actionId)
+  const stale = runtimes.find(r => r.task?.actionId === task.actionId)
   if (stale) await closeTerminal(stale.id)
   await spawnTerminal(workspace.rootPath ?? undefined, task)
 }
@@ -214,13 +216,18 @@ async function stopTask(actionId: string): Promise<void> {
 }
 
 function onResize(): void {
-  for (const rt of runtimes.value) { try { rt.fit.fit() } catch { void 0 } }
+  for (const rt of runtimes) { try { rt.fit.fit() } catch { void 0 } }
 }
 
 function runSearch(): void {
-  const rt = runtimes.value.find(r => r.id === store.activeId)
+  const rt = runtimes.find(r => r.id === store.activeId)
   if (!rt || !searchQuery.value) return
   rt.search.findNext(searchQuery.value)
+}
+
+async function openFirstTerminal(): Promise<void> {
+  await nextTick()
+  if (!runtimes.length && !tasks.running.length) await spawnTerminal(workspace.rootPath ?? undefined)
 }
 
 async function newTerminal(): Promise<void> {
@@ -242,7 +249,7 @@ async function runCommandInActive(command: string): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const id = await ensureTerminal()
     if (id === null) return
-    const rt = runtimes.value.find(r => r.id === id)
+    const rt = runtimes.find(r => r.id === id)
     if (rt) rt.userInteracted = true
     setActive(id)
     try {
@@ -258,7 +265,7 @@ function onExit(id: number): void {
   if (!isAlive(id) && !tasks.byTerminal(id)) return
   store.markDead(id)
   tasks.finish(id)
-  const rt = runtimes.value.find(r => r.id === id)
+  const rt = runtimes.find(r => r.id === id)
   const what = rt?.task ? 'task finished, press Enter to run it again' : 'process exited, press Enter to restart'
   rt?.term.write(`\r\n\x1b[2m[${what}]\x1b[0m\r\n`)
 }
@@ -270,7 +277,7 @@ async function interruptActive(): Promise<void> {
 }
 
 function clearActive(): void {
-  const rt = runtimes.value.find(r => r.id === store.activeId)
+  const rt = runtimes.find(r => r.id === store.activeId)
   if (rt) rt.term.clear()
 }
 
@@ -305,12 +312,12 @@ function onTaskStopEvent(e: Event): void {
 onMounted(async () => {
   globalUnlisten = await Promise.all([
     listen<{ id: number; data: string }>('terminal-output', ev => {
-      if (runtimes.value.some(r => r.id === ev.payload.id)) writeOutput(ev.payload.id, ev.payload.data)
+      if (runtimes.some(r => r.id === ev.payload.id)) writeOutput(ev.payload.id, ev.payload.data)
       else pendingOutput.set(ev.payload.id, [...(pendingOutput.get(ev.payload.id) ?? []), ev.payload.data])
     }),
     listen<{ id: number }>('terminal-exit', ev => {
       exited.add(ev.payload.id)
-      if (runtimes.value.some(r => r.id === ev.payload.id)) onExit(ev.payload.id)
+      if (runtimes.some(r => r.id === ev.payload.id)) onExit(ev.payload.id)
     }),
   ])
   window.addEventListener('resize', onResize)
@@ -328,7 +335,7 @@ onMounted(async () => {
   window.addEventListener('sinth:task-run', onTaskRunEvent)
   window.addEventListener('sinth:task-stop', onTaskStopEvent)
 
-  await spawnTerminal(workspace.rootPath ?? undefined)
+  if (props.visible) await openFirstTerminal()
 })
 
 onBeforeUnmount(() => {
@@ -342,26 +349,28 @@ onBeforeUnmount(() => {
   window.removeEventListener('sinth:terminal-clear', onClearEvent)
   window.removeEventListener('sinth:task-run', onTaskRunEvent)
   window.removeEventListener('sinth:task-stop', onTaskStopEvent)
-  for (const rt of runtimes.value) {
+  for (const rt of runtimes) {
     rt.unlisten?.()
     rt.term.dispose()
     rt.container.remove()
   }
-  runtimes.value = []
+  runtimes = []
 })
 
 watch(() => settings.terminalFontSize, v => {
-  for (const rt of runtimes.value) {
+  for (const rt of runtimes) {
     rt.term.options.fontSize = v
     rt.fit.fit()
   }
 })
 
+watch(() => props.visible, v => { if (v) setTimeout(() => { void openFirstTerminal() }, 50) })
+
 watch(height, () => requestAnimationFrame(onResize))
 
 watch(() => workspace.rootPath, async (next, prev) => {
   if (!next || next === prev) return
-  for (const rt of runtimes.value) {
+  for (const rt of [...runtimes]) {
     if (!rt.userInteracted && rt.cwd !== next) {
       await restartTerminal(rt.id)
     }
@@ -416,7 +425,7 @@ watch(() => workspace.rootPath, async (next, prev) => {
 .terminal__header { display: flex; align-items: center; justify-content: space-between; height: 32px; flex: 0 0 32px; padding: 0 6px 0 4px; border-bottom: 1px solid var(--border); background: var(--bg-0); }
 .terminal__tabs { display: flex; align-items: center; gap: 2px; height: 100%; overflow-x: auto; scrollbar-width: none; }
 .terminal__tabs::-webkit-scrollbar { display: none; }
-.terminal__tab { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; height: 24px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: 11px; transition: background 100ms, color 100ms; min-width: 90px; max-width: 200px; position: relative; }
+.terminal__tab { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; height: 24px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: 12px; transition: background 100ms, color 100ms; min-width: 90px; max-width: 200px; position: relative; }
 .terminal__tab:hover { background: var(--bg-2); color: var(--fg); }
 .terminal__tab--active { background: var(--bg-3); color: var(--fg); }
 .terminal__tab--dead .terminal__tab-label { text-decoration: line-through; opacity: 0.6; }
@@ -424,7 +433,7 @@ watch(() => workspace.rootPath, async (next, prev) => {
 .terminal__tab-close { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 3px; color: var(--fg-subtle); }
 .terminal__tab-close:hover { background: var(--bg-3); color: var(--fg); }
 .terminal__actions { display: flex; align-items: center; gap: 4px; }
-.terminal__search input { width: 140px; padding: 3px 8px; font-size: 11px; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--fg); }
+.terminal__search input { width: 140px; padding: 3px 8px; font-size: 12px; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--fg); }
 .terminal__search input:focus { outline: none; border-color: var(--accent); }
 .terminal__host { flex: 1; min-height: 0; overflow: hidden; position: relative; padding: 4px 8px; }
 .terminal__host :deep(.terminal-instance) { width: 100%; height: 100%; }
