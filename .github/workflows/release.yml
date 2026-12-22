@@ -79,19 +79,10 @@ jobs:
     needs: [draft, build]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Add the download names and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: |
-          mkdir files && cd files
-          gh release download "$TAG" --pattern '*-setup.exe' --pattern 'Sinth.IDE*.dmg' --pattern 'Sinth.IDE*.AppImage' --pattern 'Sinth.IDE*.deb' --pattern 'Sinth.IDE*.rpm' --pattern latest.json
-          jq -e --arg tag "/releases/download/$TAG/" '(.platforms | keys | map(split("-")[0]) | unique) == ["darwin", "linux", "windows"] and all(.platforms[]; (.url | contains($tag)) and (.signature | length > 0))' latest.json
-          mv ./*-setup.exe Sinth-IDE-Windows.exe
-          mv ./*.dmg Sinth-IDE-macOS.dmg
-          mv ./*.AppImage Sinth-IDE-Linux.AppImage
-          mv ./*.deb Sinth-IDE-Linux.deb
-          mv ./*.rpm Sinth-IDE-Linux.rpm
-          gh release upload "$TAG" Sinth-IDE-* --clobber
-          gh release edit "$TAG" --draft=false --latest
+        run: bash .github/scripts/publish-release.sh
