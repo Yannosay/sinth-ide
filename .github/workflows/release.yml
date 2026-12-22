@@ -86,7 +86,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           mkdir files && cd files
-          gh release download "$TAG" --pattern '*-setup.exe' --pattern '*.dmg' --pattern '*.AppImage' --pattern '*.deb' --pattern '*.rpm' --pattern latest.json
+          gh release download "$TAG" --pattern '*-setup.exe' --pattern 'Sinth.IDE*.dmg' --pattern 'Sinth.IDE*.AppImage' --pattern 'Sinth.IDE*.deb' --pattern 'Sinth.IDE*.rpm' --pattern latest.json
           jq -e --arg tag "/releases/download/$TAG/" '(.platforms | keys | map(split("-")[0]) | unique) == ["darwin", "linux", "windows"] and all(.platforms[]; (.url | contains($tag)) and (.signature | length > 0))' latest.json
           mv ./*-setup.exe Sinth-IDE-Windows.exe
           mv ./*.dmg Sinth-IDE-macOS.dmg
