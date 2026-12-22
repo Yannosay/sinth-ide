@@ -1,10 +1,10 @@
 <script setup lang="ts">
 const model = defineModel<boolean>('modelValue', { required: true })
-defineProps<{ disabled?: boolean }>()
+defineProps<{ disabled?: boolean; label?: string }>()
 </script>
 
 <template>
-  <button type="button" class="toggle" :class="{ 'toggle--on': model, 'toggle--disabled': disabled }" :disabled="disabled" :aria-pressed="model" @click="model = !model">
+  <button type="button" class="toggle" :class="{ 'toggle--on': model, 'toggle--disabled': disabled }" :disabled="disabled" role="switch" :aria-checked="model" :aria-label="label" @click="model = !model">
     <span class="toggle__knob" />
   </button>
 </template>

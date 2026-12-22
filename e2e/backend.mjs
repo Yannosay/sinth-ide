@@ -37,13 +37,14 @@ export function createProject(files) {
 }
 
 /** Opens the real frontend with the Tauri commands served from the local file system. */
-export async function openIde(url, { recentFolders = [], launchPaths = [] } = {}) {
+export async function openIde(url, { recentFolders = [], launchPaths = [], settings = {}, backend = {} } = {}) {
   const executablePath = process.env.CHROME_PATH
   const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' })
   const page = await browser.newPage({ viewport: { width: 1360, height: 860 } })
   const errors = []
   const calls = []
   const queue = [...launchPaths]
+  let terminals = 0
   page.on('pageerror', e => { if (e.message !== 'Canceled') errors.push(e.message) })
   page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errors.push(m.text()) })
 
@@ -60,10 +61,16 @@ export async function openIde(url, { recentFolders = [], launchPaths = [] } = {}
     search_in_folder: a => search(a.path, a.query),
     resolve_sinth: () => ({ source: 'managed', entry: 'sinth.js', version: '5.7.0', node: 'node' }),
     sinth_check: () => JSON.stringify({ version: 1, errors: [], warnings: [] }),
-    check_node_runtime: () => ({ available: true, version: 'v22.0.0', path: 'node' }),
+    check_node_runtime: () => ({ available: true, version: 'v22.0.0', path: 'node', canInstall: true }),
+    create_project: a => {
+      if (fs.existsSync(a.dir)) throw new Error('This folder already has files in it.')
+      fs.mkdirSync(path.join(a.dir, 'pages'), { recursive: true })
+      fs.writeFileSync(path.join(a.dir, 'sinth.config.json'), '{}')
+      if (a.template !== 'blank') fs.writeFileSync(path.join(a.dir, 'pages', 'index.sinth'), 'Main { "new project" }\n')
+    },
     list_available_compilers: () => [{ version: '5.7.0', tarballUrl: '', shasum: '', publishedAt: '', description: '', deprecated: false }],
     list_installed_compilers: () => ({ installed: [{ version: '5.7.0', path: '', installedAt: '', sizeBytes: 1, active: true }], active: '5.7.0' }),
-    spawn_terminal: () => 1,
+    spawn_terminal: () => ++terminals,
     take_launch_paths: () => queue.splice(0),
     describe_path: a => {
       if (fs.statSync(a.path).isDirectory()) return { isDirectory: true, folder: a.path }
@@ -72,13 +79,14 @@ export async function openIde(url, { recentFolders = [], launchPaths = [] } = {}
       return { isDirectory: false, folder }
     },
     'plugin:app|version': () => '0.0.0',
+    ...backend,
   }
 
   await page.exposeFunction('__backend', (command, args) => {
     calls.push(command)
     try { return { ok: commands[command]?.(args) ?? null } } catch (e) { return { error: String(e.message ?? e) } }
   })
-  await page.addInitScript(folders => {
+  await page.addInitScript(stored => {
     let nextId = 0
     const listeners = {}
     const metadata = { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' } }
@@ -96,9 +104,9 @@ export async function openIde(url, { recentFolders = [], launchPaths = [] } = {}
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
     window.__emit = (event, payload) => { for (const id of listeners[event] ?? []) window['_' + id]({ event, id, payload }) }
     if (!localStorage.getItem('sinth-ide:settings:v1')) {
-      localStorage.setItem('sinth-ide:settings:v1', JSON.stringify({ recentFolders: folders, autoCheckUpdates: false }))
+      localStorage.setItem('sinth-ide:settings:v1', JSON.stringify(stored))
     }
-  }, recentFolders)
+  }, { recentFolders, autoCheckUpdates: false, ...settings })
   await page.goto(url)
 
   const ide = {

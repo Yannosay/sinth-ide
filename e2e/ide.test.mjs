@@ -29,7 +29,7 @@ after(async () => {
 
 async function start(options = {}) {
   const root = createProject(FILES)
-  const ide = await openIde(url, { recentFolders: options.restore === false ? [] : [root], launchPaths: (options.launch ?? []).map(p => path.join(root, p)) })
+  const ide = await openIde(url, { recentFolders: options.restore === false ? [] : [root], launchPaths: (options.launch ?? []).map(p => path.join(root, p)), settings: { projectsFolder: root, ...options.settings }, backend: options.backend })
   open.push({ ide, root })
   return { ide, root }
 }
@@ -142,6 +142,115 @@ test('Sinth IDE', options, async t => {
       await ide.page.keyboard.type('Butt', { delay: 15 })
       await ide.page.locator('.suggest-widget .monaco-list-row.focused', { hasText: 'Button' }).waitFor({ timeout: 5000 })
       assert.deepEqual(ide.errors, [])
+    }),
+
+    t.test('creates a project and opens its first page', async () => {
+      const { ide, root } = await start({ restore: false })
+      await ide.page.getByRole('button', { name: 'New project' }).click()
+      const dialog = ide.page.getByRole('dialog', { name: 'New project' })
+      const create = dialog.getByRole('button', { name: 'Create project' })
+      for (const [name, problem] of [['my site', 'without spaces'], ['con', 'Windows'], ['', 'Enter a name'], ['-x', 'Start with a letter']]) {
+        await dialog.getByLabel('Name').fill(name)
+        await dialog.getByText(problem).waitFor()
+        assert.equal(await create.isDisabled(), true, name)
+      }
+      await dialog.getByLabel('Name').fill('pages')
+      await create.click()
+      await dialog.getByRole('alert').getByText('already has files').waitFor()
+      await dialog.getByLabel('Name').fill('fresh')
+      await create.click()
+      await dialog.waitFor({ state: 'hidden' })
+      await expectTab(ide, 'index.sinth', 'new project')
+      assert.equal(await ide.page.locator('.titlebar__project').innerText(), 'fresh')
+      assert.equal(fs.existsSync(path.join(root, 'fresh', 'sinth.config.json')), true)
+      assert.deepEqual(ide.errors, [])
+    }),
+
+    t.test('switches projects without mixing their files and asks about unsaved ones', async () => {
+      const { ide, root } = await start()
+      await ide.row('pages').click()
+      await ide.row('index.sinth').click()
+      await expectTab(ide, 'index.sinth', 'home page')
+      await ide.page.locator('.monaco-editor').first().click()
+      await ide.page.keyboard.type('x')
+      const other = path.join(root, 'components')
+      await ide.launch([other])
+      const question = ide.page.getByRole('dialog', { name: /Save changes/ })
+      await question.getByRole('button', { name: 'Cancel' }).click()
+      assert.equal(await ide.page.locator('.tab').count(), 1)
+      await ide.launch([other])
+      await question.getByRole('button', { name: "Don't save" }).click()
+      await ide.row('Card.sinth').waitFor()
+      assert.equal(await ide.page.locator('.tab').count(), 0)
+      await ide.page.locator('.titlebar__project').click()
+      await ide.page.getByRole('menuitem', { name: 'Close folder' }).click()
+      await ide.page.getByRole('button', { name: 'New project' }).waitFor()
+      const stored = await ide.page.evaluate(() => JSON.parse(localStorage.getItem('sinth-ide:settings:v1')))
+      assert.equal(stored.lastFolder, null)
+      assert.deepEqual(ide.errors, [])
+    }),
+
+    t.test('sets up Node.js and Sinth at the first start', async () => {
+      let node = { available: true, version: 'v16.20.0', path: 'node', canInstall: true }
+      let active = null
+      const { ide } = await start({ restore: false, backend: {
+        check_node_runtime: () => node,
+        install_node: () => (node = { ...node, version: 'v22.1.0' }),
+        list_available_compilers: () => ['5.9.0', '5.8.0', '6.0.0-beta.1'].map(version => ({ version, deprecated: false })),
+        list_installed_compilers: () => ({ installed: active ? [{ version: active, active: true }] : [], active }),
+        install_compiler: a => { if (a.version === '5.9.0') throw new Error('No connection') },
+        activate_compiler: a => { active = a.version },
+      } })
+      const setup = ide.page.getByRole('dialog', { name: 'Set up Sinth' })
+      await setup.getByText('Version 16.20.0 is too old').waitFor()
+      const install = setup.getByRole('button', { name: 'Install Sinth' })
+      assert.equal(await install.isDisabled(), true)
+      await setup.getByRole('button', { name: 'Install Node.js' }).click()
+      await setup.getByText('Version 22.1.0 is installed').waitFor()
+      assert.deepEqual(await setup.getByLabel('Sinth version').locator('option').allInnerTexts(), ['5.9.0 (newest)', '5.8.0'])
+      await install.click()
+      await setup.getByRole('alert').getByText('No connection').waitFor()
+      await setup.getByLabel('Sinth version').selectOption('5.8.0')
+      await install.click()
+      await setup.getByText('Version 5.8.0 is installed').waitFor()
+      await setup.getByRole('button', { name: 'Create your first project' }).click()
+      await ide.page.getByRole('dialog', { name: 'New project' }).waitFor()
+      await ide.page.reload()
+      await ide.page.getByRole('button', { name: 'New project' }).waitFor()
+      await ide.page.waitForTimeout(400)
+      assert.equal(await setup.isVisible(), false)
+      assert.deepEqual(ide.errors, [])
+    }),
+
+    t.test('shows when a task finished or failed', async () => {
+      const { ide } = await start()
+      await ide.row('pages').waitFor()
+      for (const [code, title] of [[0, 'Build ended'], [1, 'Build failed']]) {
+        await ide.page.getByRole('button', { name: 'Build and deploy' }).click()
+        await ide.page.getByRole('menuitem', { name: /^Build/ }).click()
+        await ide.page.locator('.action--running').waitFor()
+        const id = await ide.page.locator('.terminal-instance').last().getAttribute('data-terminal-id')
+        await ide.emit('terminal-exit', { id: Number(id), code })
+        await ide.page.locator(`.terminal__tab[title="${title}"]`).waitFor()
+        assert.equal(await ide.page.locator('.action--running').count(), 0)
+      }
+      assert.deepEqual(ide.errors, [])
+    }),
+
+    t.test('draws no headings over the minimap', async () => {
+      const { ide } = await start({ settings: { editorMinimap: true } })
+      await ide.row('components').click()
+      await ide.row('Card.sinth').click()
+      await expectTab(ide, 'Card.sinth', 'component Card')
+      await ide.page.waitForTimeout(900)
+      const drawn = await ide.page.evaluate(() => {
+        const canvas = document.querySelector('.minimap-decorations-layer')
+        const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+        let count = 0
+        for (let i = 3; i < data.length; i += 4) if (data[i] > 200) count++
+        return count
+      })
+      assert.ok(drawn < 50, `${drawn} opaque pixels`)
     }),
 
     t.test('starts without a shell and opens one on demand', async () => {

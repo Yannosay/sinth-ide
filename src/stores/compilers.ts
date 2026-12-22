@@ -19,6 +19,8 @@ export interface InstalledCompiler {
   active: boolean
 }
 
+interface NodeInfo { available: boolean; version: string | null; path: string | null; canInstall: boolean }
+
 export type InstallStage = 'resolving' | 'downloading' | 'verifying' | 'extracting' | 'dependencies' | 'registering' | 'done' | 'error'
 
 export interface InstallProgress {
@@ -52,6 +54,12 @@ export const useCompilersStore = defineStore('compilers', () => {
   const nodeAvailable = ref(false)
   const nodeVersion = ref<string | null>(null)
   const nodePath = ref<string | null>(null)
+  const canInstallNode = ref(false)
+  /** True once Node.js and the installed versions were looked up. */
+  const checked = ref(false)
+
+  /** Sinth runs on Node.js 18 and newer. */
+  const nodeReady = computed(() => nodeAvailable.value && Number(/^v?(\d+)/.exec(nodeVersion.value ?? '')?.[1] ?? 0) >= 18)
 
   const hasAny = computed(() => installed.value.length > 0)
   /** Newest stable release on npm, once `refreshAvailable` has run. */
@@ -59,19 +67,30 @@ export const useCompilersStore = defineStore('compilers', () => {
 
   async function bootstrap(): Promise<void> {
     await Promise.all([checkNode(), refreshInstalled()])
+    checked.value = true
   }
 
-  async function checkNode(): Promise<void> {
+  function applyNode(r: NodeInfo): void {
+    nodeAvailable.value = r.available
+    nodeVersion.value = r.version
+    nodePath.value = r.path
+    canInstallNode.value = r.canInstall
+  }
+
+  /** Looks for Node.js; `refresh` also finds one that was installed while the IDE is running. */
+  async function checkNode(refresh = false): Promise<void> {
     try {
-      const r = await invoke<{ available: boolean; version: string | null; path: string | null }>('check_node_runtime')
-      nodeAvailable.value = r.available
-      nodeVersion.value = r.version
-      nodePath.value = r.path
+      applyNode(await invoke<NodeInfo>('check_node_runtime', { refresh }))
     } catch {
       nodeAvailable.value = false
       nodeVersion.value = null
       nodePath.value = null
     }
+  }
+
+  async function installNode(): Promise<void> {
+    applyNode(await invoke<NodeInfo>('install_node'))
+    if (!nodeReady.value) throw new Error('Node.js was installed but is not found yet. Restart Sinth IDE.')
   }
 
   async function refreshAvailable(force = false): Promise<void> {
@@ -129,8 +148,8 @@ export const useCompilersStore = defineStore('compilers', () => {
 
   return {
     available, installed, activeVersion, loadingAvailable, loadingInstalled,
-    progress, lastError, nodeAvailable, nodeVersion, nodePath, hasAny, latestStable,
-    bootstrap, checkNode, refreshAvailable, refreshInstalled,
+    progress, lastError, nodeAvailable, nodeVersion, nodePath, nodeReady, canInstallNode, checked, hasAny, latestStable,
+    bootstrap, checkNode, installNode, refreshAvailable, refreshInstalled,
     install, installLatest, uninstall, activate, applyProgress, clearProgress
   }
 })

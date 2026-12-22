@@ -8,13 +8,13 @@ import { isServer, useProjectStore, type ProjectAction } from '@/stores/project'
 import { useTasksStore } from '@/stores/tasks'
 import { usePreviewStore } from '@/stores/preview'
 import { platformShortcut } from '@/composables/useShortcutRouter'
-import IconButton from '@/components/ui/IconButton.vue'
 import BrandMark from '@/components/chrome/BrandMark.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import { useSettingsStore } from '@/stores/settings'
-import { useNoticesStore } from '@/stores/notices'
+import { useSessionStore } from '@/stores/session'
+import { basename, dirname } from '@/lib/paths'
 
-const emit = defineEmits<{ (e: 'open-command-palette'): void; (e: 'quick-open'): void; (e: 'open-folder'): void }>()
+const emit = defineEmits<{ (e: 'open-command-palette'): void; (e: 'quick-open'): void }>()
 
 const editor = useEditorStore()
 const workspace = useWorkspaceStore()
@@ -23,14 +23,15 @@ const tasks = useTasksStore()
 const preview = usePreviewStore()
 const settings = useSettingsStore()
 
-const notices = useNoticesStore()
+const session = useSessionStore()
 const menu = ref<{ x: number; y: number } | null>(null)
 const menuItems = computed(() => {
   const recent = settings.recentFolders.filter(p => p !== workspace.rootPath).slice(0, 6)
   return [
-    ...recent.map(p => ({ id: 'recent:' + p, label: p.split(/[\\/]/).pop() || p, hint: p })),
-    { id: 'open', label: 'Open folder', hint: platformShortcut('Ctrl+Shift+O'), separator: recent.length > 0 },
+    { id: 'new', label: 'New project' },
+    { id: 'open', label: 'Open folder', hint: platformShortcut('Ctrl+Shift+O') },
     ...(workspace.rootPath ? [{ id: 'close', label: 'Close folder' }] : []),
+    ...recent.map((p, i) => ({ id: 'recent:' + p, label: basename(p), hint: dirname(p), separator: i === 0 })),
   ]
 })
 
@@ -39,14 +40,11 @@ function openMenu(e: MouseEvent): void {
   menu.value = { x: r.left, y: r.bottom + 4 }
 }
 
-async function onMenu(id: string): Promise<void> {
-  if (id === 'open') { emit('open-folder'); return }
-  if (id === 'close') {
-    if (await editor.requestCloseAll()) workspace.close()
-    return
-  }
-  const path = id.slice('recent:'.length)
-  try { await workspace.openFolder(path); settings.pushRecentFolder(path) } catch (err) { notices.error('Could not open the folder', err) }
+function onMenu(id: string): void {
+  if (id === 'new') session.newProject()
+  else if (id === 'open') void session.pickFolder()
+  else if (id === 'close') void session.closeFolder()
+  else void session.openFolder(id.slice('recent:'.length))
 }
 
 const windowTitle = computed(() => [editor.activeTab?.name, workspace.rootName, 'Sinth IDE'].filter(Boolean).join(' · '))
@@ -56,7 +54,7 @@ const primary = computed(() => project.actions.find(a => a.kind === 'run') ?? nu
 const secondary = computed(() => project.actions.filter(a => a !== primary.value))
 const active = computed(() => secondary.value.filter(running))
 const actionMenu = ref<{ x: number; y: number } | null>(null)
-const actionItems = computed(() => secondary.value.map(a => ({ id: a.id, label: running(a) && isServer(a) ? `Stop ${a.label.toLowerCase()}` : a.label, hint: [a.program, ...a.args].join(' ') })))
+const actionItems = computed(() => secondary.value.map(a => ({ id: a.id, label: running(a) && isServer(a) ? `Stop ${a.label.toLowerCase()}` : a.label, hint: a.about })))
 
 function openActions(e: MouseEvent): void {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -72,7 +70,7 @@ const serverUrl = computed(() => tasks.running.find(t => t.url)?.url ?? null)
 function running(a: ProjectAction): boolean { return !!tasks.byAction(a.id) }
 
 function hint(a: ProjectAction): string {
-  if (!running(a)) return `${a.label}: ${a.program} ${a.args.join(' ')}`
+  if (!running(a)) return a.about ?? `${a.label}: ${a.program} ${a.args.join(' ')}`
   return isServer(a) ? `Stop ${a.label.toLowerCase()}` : `${a.label} is running`
 }
 
@@ -85,17 +83,16 @@ async function close(): Promise<void> { await getCurrentWindow().close() }
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar__left" data-tauri-drag-region>
       <BrandMark :size="18" class="titlebar__logo" />
-      <button class="titlebar__project" type="button" :title="workspace.rootPath ?? 'Open a folder'" aria-haspopup="menu" @click="openMenu">
-        <span class="truncate">{{ workspace.rootName ?? 'Open folder' }}</span>
+      <button class="titlebar__project" type="button" :title="workspace.rootPath ?? 'New project, open folder'" aria-haspopup="menu" @click="openMenu">
+        <span class="truncate">{{ workspace.rootName ?? 'Project' }}</span>
         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
       </button>
     </div>
 
     <div class="titlebar__actions" data-tauri-drag-region>
       <template v-if="project.nodeMissing">
-        <span class="titlebar__note">Sinth needs Node.js 18 or newer.</span>
-        <button class="btn btn--link titlebar__link" type="button" @click="openUrl('https://nodejs.org/en/download')">Get Node.js</button>
-        <button class="btn btn--link titlebar__link" type="button" @click="project.detect()">Retry</button>
+        <span class="titlebar__note">Node.js is missing or too old.</span>
+        <button class="btn btn--primary titlebar__setup" type="button" @click="session.setupOpen = true">Set up</button>
       </template>
       <template v-else>
         <button
@@ -124,8 +121,9 @@ async function close(): Promise<void> { await getCurrentWindow().close() }
           <svg v-else-if="running(a)" viewBox="0 0 24 24" width="9" height="9" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5" /></svg>
           <span>{{ running(a) && isServer(a) ? `Stop ${a.label.toLowerCase()}` : a.label }}</span>
         </button>
-        <button v-if="secondary.length" class="action" type="button" title="Build, check, deploy" aria-label="More actions" aria-haspopup="menu" @click="openActions">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+        <button v-if="secondary.length" class="action" type="button" aria-haspopup="menu" @click="openActions">
+          <span>{{ project.isSinth ? 'Build and deploy' : 'More' }}</span>
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
         </button>
         <button v-if="serverUrl" class="titlebar__url" type="button" :title="`Open ${serverUrl} in your browser`" @click="openUrl(serverUrl)">
           <span class="titlebar__live" aria-hidden="true" />{{ serverUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') }}
@@ -134,17 +132,18 @@ async function close(): Promise<void> { await getCurrentWindow().close() }
     </div>
 
     <div class="titlebar__center" data-tauri-drag-region>
-      <button class="search" type="button" :title="`Search files (${platformShortcut('Ctrl+P')}), commands (${platformShortcut('Ctrl+Shift+P')})`" @click="workspace.rootPath ? emit('quick-open') : emit('open-command-palette')">
+      <button class="search" type="button" :title="`Files (${platformShortcut('Ctrl+P')}), commands (${platformShortcut('Ctrl+Shift+P')})`" @click="workspace.rootPath ? emit('quick-open') : emit('open-command-palette')">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-        <span class="truncate">{{ workspace.rootPath ? `Search ${workspace.rootName}` : 'Search commands' }}</span>
+        <span class="truncate">{{ workspace.rootPath ? 'Find a file' : 'Find a command' }}</span>
         <kbd class="kbd">{{ platformShortcut(workspace.rootPath ? 'Ctrl+P' : 'Ctrl+Shift+P') }}</kbd>
       </button>
     </div>
 
     <div class="titlebar__right" data-tauri-drag-region>
-      <IconButton v-if="project.isSinth" :title="`${preview.visible ? 'Hide' : 'Show'} preview (${platformShortcut('Ctrl+Shift+V')})`" :active="preview.visible" @click="preview.toggle()">
-        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14 4v16" /></svg>
-      </IconButton>
+      <button v-if="project.isSinth" class="action" :class="{ 'action--on': preview.visible }" type="button" :aria-pressed="preview.visible" :title="`${preview.visible ? 'Hide' : 'Show'} the page beside the code (${platformShortcut('Ctrl+Shift+V')})`" @click="preview.toggle()">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14 4v16" /></svg>
+        <span>Preview</span>
+      </button>
       <span class="titlebar__sep" />
       <button class="win" type="button" aria-label="Minimize" @click="minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8" /></svg></button>
       <button class="win" type="button" aria-label="Maximize" @click="toggleMaximize"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1" /></svg></button>
@@ -156,6 +155,8 @@ async function close(): Promise<void> { await getCurrentWindow().close() }
 </template>
 
 <style scoped>
+.titlebar__setup { height: 26px; padding: 0 12px; }
+.action--on { background: var(--accent-soft); color: var(--fg); }
 .titlebar { display: flex; align-items: center; gap: 10px; height: 42px; flex: 0 0 42px; padding-left: 12px; background: var(--bg-0); border-bottom: 1px solid var(--border); user-select: none; }
 .titlebar__left { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 240px; flex-shrink: 0; }
 .titlebar__logo { pointer-events: none; }

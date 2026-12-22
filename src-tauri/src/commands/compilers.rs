@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use base64::Engine;
 use flate2::read::GzDecoder;
@@ -8,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
+
+use crate::commands::system::quiet;
 
 const REGISTRY_URL: &str = "https://registry.npmjs.org/@yannosay%2Fsinth";
 const TARBALL_PREFIX: &str = "https://registry.npmjs.org/@yannosay/sinth/-/";
@@ -248,13 +249,13 @@ fn verify_integrity(bytes: &[u8], integrity: Option<&str>, shasum: Option<&str>)
     Err("registry did not provide an integrity hash; refusing to install".into())
 }
 
-fn npm_command() -> Command {
+fn npm_command() -> std::process::Command {
     if cfg!(windows) {
-        let mut c = Command::new("cmd");
+        let mut c = quiet("cmd");
         c.args(["/d", "/s", "/c", "npm.cmd"]);
         c
     } else {
-        Command::new("npm")
+        quiet("npm")
     }
 }
 

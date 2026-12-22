@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
+
+use crate::commands::system::{last_message, quiet};
 
 /// Where the Sinth compiler used for a project comes from.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -120,14 +121,13 @@ pub async fn sinth_check(app: AppHandle, root: String) -> Result<String, String>
     let (_, entry) = compiler_for(&app, &root_path).ok_or_else(|| "NO_COMPILER".to_string())?;
     let node = node_binary().ok_or_else(|| "NO_NODE".to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut cmd = Command::new(node);
-        cmd.arg(&entry).args(["check", "--json", "--root"]).arg(&root_path).current_dir(&root_path).env("NO_COLOR", "1");
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000);
-        }
-        let out = cmd.output().map_err(|e| format!("Could not run Node.js: {e}"))?;
+        let out = quiet(node)
+            .arg(&entry)
+            .args(["check", "--json", "--root"])
+            .arg(&root_path)
+            .current_dir(&root_path)
+            .env("NO_COLOR", "1")
+            .output().map_err(|e| format!("Could not run Node.js: {e}"))?;
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
         if stdout.trim_start().starts_with('{') {
             Ok(stdout)
@@ -139,6 +139,43 @@ pub async fn sinth_check(app: AppHandle, root: String) -> Result<String, String>
     })
     .await
     .map_err(|e| format!("join: {e}"))?
+}
+
+fn run_create(node: &Path, entry: &Path, dir: &Path, template: &str) -> Result<(), String> {
+    if dir.read_dir().is_ok_and(|mut entries| entries.next().is_some()) {
+        return Err(format!("{} already has files in it. Choose another name.", dir.display()));
+    }
+    let parent = dir.parent().filter(|p| p.is_dir()).ok_or("The location does not exist. Choose another folder.")?;
+    let out = quiet(node)
+        .arg(entry)
+        .arg("create")
+        .arg(dir)
+        .args(["--template", template, "--yes"])
+        .current_dir(parent)
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("Could not run Node.js: {e}"))?;
+    if out.status.success() && dir.join("sinth.config.json").is_file() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if let Some(line) = stderr.lines().map(str::trim).find(|l| l.starts_with("error")) {
+        return Err(line.to_string());
+    }
+    Err(last_message(&out.stderr).or_else(|| last_message(&out.stdout)).unwrap_or_else(|| "Sinth did not create the project.".into()))
+}
+
+/// Creates a project with `sinth create` and returns once it is on disk.
+#[tauri::command]
+pub async fn create_project(app: AppHandle, dir: String, template: String) -> Result<(), String> {
+    if !matches!(template.as_str(), "starter" | "minimal" | "blank") {
+        return Err(format!("Unknown template: {template}"));
+    }
+    let dir = PathBuf::from(dir);
+    let (_, entry) = compiler_for(&app, dir.parent().unwrap_or(&dir)).ok_or_else(|| "NO_COMPILER".to_string())?;
+    let node = node_binary().ok_or_else(|| "NO_NODE".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || run_create(&node, &entry, &dir, &template)).await.map_err(|e| format!("join: {e}"))?
 }
 
 #[cfg(test)]
@@ -155,5 +192,23 @@ mod tests {
         std::fs::create_dir_all(&nested).unwrap();
         assert_eq!(project_compiler_entry(&nested).unwrap(), bin.join("sinth.js"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn creates_projects_and_reports_why_not() {
+        let base = std::env::temp_dir().join(format!("sinth ide create {}", std::process::id()));
+        std::fs::create_dir_all(base.join("full")).unwrap();
+        std::fs::write(base.join("full/notes.txt"), "keep").unwrap();
+        let ok = base.join("ok.js");
+        std::fs::write(&ok, "const fs = require('fs'); fs.mkdirSync(process.argv[3]); fs.writeFileSync(process.argv[3] + '/sinth.config.json', '{}')").unwrap();
+        let bad = base.join("bad.js");
+        std::fs::write(&bad, "console.error('error[E1305]: A file would be overwritten\\n  hint: Move it'); process.exit(1)").unwrap();
+        let node = node_binary().expect("Node.js on PATH");
+        assert_eq!(run_create(&node, &ok, &base.join("my site"), "starter"), Ok(()));
+        assert!(base.join("my site/sinth.config.json").is_file());
+        assert!(run_create(&node, &bad, &base.join("other"), "starter").unwrap_err().contains("E1305"));
+        assert!(run_create(&node, &ok, &base.join("full"), "starter").unwrap_err().contains("already has files"));
+        assert!(run_create(&node, &ok, &base.join("missing/site"), "starter").unwrap_err().contains("location"));
+        std::fs::remove_dir_all(&base).ok();
     }
 }

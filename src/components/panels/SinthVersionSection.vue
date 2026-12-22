@@ -2,11 +2,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { useCompilersStore } from '@/stores/compilers'
 import { useProjectStore } from '@/stores/project'
+import { useSessionStore } from '@/stores/session'
 import FormRow from '@/components/ui/FormRow.vue'
 import Select from '@/components/ui/Select.vue'
 
 const compilers = useCompilersStore()
 const project = useProjectStore()
+const session = useSessionStore()
 const working = ref<string | null>(null)
 const failure = ref<string | null>(null)
 
@@ -23,9 +25,9 @@ const options = computed(() => {
 
 const usedBy = computed(() => {
   const c = project.compiler
-  if (c?.source === 'project') return `This project uses its own copy, Sinth ${c.version}.`
-  if (c?.source === 'global') return `This project uses the global install, Sinth ${c.version}.`
-  return 'Used by projects without their own copy in node_modules.'
+  if (c?.source === 'project') return `The open project brings its own Sinth ${c.version} and ignores this.`
+  if (c?.source === 'global') return `The open project uses Sinth ${c.version}, installed with npm on this computer.`
+  return 'Used for every project that does not bring its own.'
 })
 
 const percent = computed(() => {
@@ -50,6 +52,11 @@ async function use(version: string): Promise<void> {
   }
 }
 
+function setup(): void {
+  session.settingsOpen = false
+  session.setupOpen = true
+}
+
 async function removeOthers(): Promise<void> {
   failure.value = null
   try { for (const i of [...others.value]) await compilers.uninstall(i.version) }
@@ -58,18 +65,20 @@ async function removeOthers(): Promise<void> {
 </script>
 
 <template>
-  <FormRow label="Version" :hint="working ? `Downloading Sinth ${working}${percent === null ? '' : `, ${percent}%`}` : usedBy">
-    <Select :model-value="working ?? compilers.activeVersion ?? ''" :options="options" :disabled="!!working" @update:model-value="use" />
+  <FormRow label="Sinth version" :hint="working ? `Downloading Sinth ${working}${percent === null ? '' : `, ${percent}%`}` : usedBy">
+    <Select :model-value="working ?? compilers.activeVersion ?? ''" :options="options" label="Sinth version" :disabled="!!working" @update:model-value="use" />
   </FormRow>
-  <FormRow v-if="others.length" label="Unused downloads" :hint="others.map(o => o.version).join(', ')">
+  <FormRow v-if="others.length" label="Other downloaded versions" :hint="others.map(o => o.version).join(', ')">
     <button class="btn btn--ghost" type="button" :disabled="!!working" @click="removeOthers">Remove</button>
   </FormRow>
-  <FormRow label="Node.js" :hint="compilers.nodePath ?? 'Install Node.js 18 or newer, then restart Sinth IDE'">
-    <span class="mono">{{ compilers.nodeVersion ?? 'not found' }}</span>
+  <FormRow label="Node.js" :hint="compilers.nodePath ?? 'Runs Sinth on your computer. Open the setup to install it.'">
+    <span v-if="compilers.nodeReady" class="mono">{{ compilers.nodeVersion }}</span>
+    <button v-else class="btn btn--primary" type="button" @click="setup">Open setup</button>
   </FormRow>
   <p v-if="failure ?? compilers.lastError" class="failure">{{ failure ?? compilers.lastError }}</p>
 </template>
 
 <style scoped>
+.mono { font-size: 12.5px; color: var(--fg-muted); }
 .failure { margin: 4px 0 0; font-size: 13px; color: var(--error); overflow-wrap: anywhere; }
 </style>

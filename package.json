@@ -1,7 +1,7 @@
 {
   "name": "sinth-ide",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "description": "Professional desktop IDE for the Sinth language.",
   "author": "Yannosay Productions",
@@ -20,7 +20,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "tauri:icon": "tauri icon",
-    "test:e2e": "node --test e2e/ide.test.mjs"
+    "test:e2e": "node --test e2e/ide.test.mjs",
+    "test:desktop": "tauri build --debug --no-bundle --config e2e/desktop.tauri.json && node e2e/desktop.mjs src-tauri/target/debug/sinth-ide.exe"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.1.1",

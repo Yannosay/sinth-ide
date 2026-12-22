@@ -20,7 +20,6 @@ export function registerSinthLanguage(monaco: typeof Monaco): void {
     surroundingPairs: [
       { open: '{', close: '}' }, { open: '[', close: ']' }, { open: '(', close: ')' }, { open: '"', close: '"' }, { open: "'", close: "'" },
     ],
-    folding: { markers: { start: /\{\s*$/, end: /^\s*\}/ } },
     indentationRules: { increaseIndentPattern: /^.*\{[^}"']*$/, decreaseIndentPattern: /^\s*\}/ },
     wordPattern: /(-?\d*\.\d\w*)|([^`~!@#%^&*()\-=+[{\]}\\|;:'",.<>/?\s]+)/g,
   })

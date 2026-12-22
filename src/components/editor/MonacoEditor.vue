@@ -78,7 +78,7 @@ onMounted(() => {
     fontSize: settings.editorFontSize,
     tabSize: settings.editorTabSize,
     wordWrap: settings.editorWordWrap ? 'on' : 'off',
-    minimap: { enabled: settings.editorMinimap },
+    minimap: { enabled: settings.editorMinimap, showRegionSectionHeaders: false, showMarkSectionHeaders: false },
     lineNumbers: settings.editorLineNumbers ? 'on' : 'off',
     renderWhitespace: settings.editorRenderWhitespace,
     bracketPairColorization: { enabled: settings.editorBracketPairColorization },

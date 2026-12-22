@@ -29,7 +29,15 @@ function onBackdrop(e: MouseEvent): void {
 }
 
 function onKey(e: KeyboardEvent): void {
-  if (e.key === 'Escape' && props.open) close()
+  if (!props.open || e.defaultPrevented) return
+  if (e.key === 'Escape') { e.preventDefault(); close(); return }
+  if (e.key !== 'Tab' || !dialogEl.value) return
+  const items = [...dialogEl.value.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href]')].filter(el => !el.matches(':disabled') && el.offsetParent)
+  if (!items.length) return
+  const edge = e.shiftKey ? items[0] : items[items.length - 1]
+  if (document.activeElement !== edge && dialogEl.value.contains(document.activeElement) && document.activeElement !== dialogEl.value) return
+  e.preventDefault()
+  items[e.shiftKey ? items.length - 1 : 0].focus()
 }
 
 watch(() => props.open, v => { if (v) requestAnimationFrame(() => dialogEl.value?.focus()) })
@@ -41,7 +49,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <template>
   <Transition name="modal">
     <div v-if="open" class="modal" @mousedown="onBackdrop">
-      <div ref="dialogEl" class="modal__dialog" :style="{ width: width + 'px', maxWidth: 'calc(100vw - 48px)' }" tabindex="-1" role="dialog" aria-modal="true">
+      <div ref="dialogEl" class="modal__dialog" :style="{ width: width + 'px', maxWidth: 'calc(100vw - 48px)' }" tabindex="-1" role="dialog" aria-modal="true" :aria-label="title">
         <header v-if="title || $slots.header" class="modal__header">
           <slot name="header"><h2 class="modal__title">{{ title }}</h2></slot>
           <button class="modal__close" type="button" aria-label="Close" @click="close">

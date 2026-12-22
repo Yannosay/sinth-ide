@@ -6,6 +6,8 @@ export interface TerminalInstance {
   title: string
   cwd: string
   alive: boolean
+  /** Set when a task ended with an error. */
+  failed?: boolean
 }
 
 export const useTerminalStore = defineStore('terminal', () => {
@@ -28,9 +30,11 @@ export const useTerminalStore = defineStore('terminal', () => {
       activeId.value = next ? next.id : null
     }
   }
-  function markDead(id: number): void {
+  function markDead(id: number, failed = false): void {
     const inst = instances.value.find(i => i.id === id)
-    if (inst) inst.alive = false
+    if (!inst) return
+    inst.alive = false
+    inst.failed = failed
   }
 
   return { instances, activeId, register, setActive, unregister, markDead }

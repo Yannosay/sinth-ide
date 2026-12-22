@@ -9,6 +9,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useUpdaterStore } from '@/stores/updater'
 import { useProjectStore } from '@/stores/project'
 import { usePreviewStore } from '@/stores/preview'
+import { useSessionStore } from '@/stores/session'
 import { platformShortcut } from '@/composables/useShortcutRouter'
 import FileIcon from '@/components/ui/FileIcon.vue'
 
@@ -38,16 +39,10 @@ const settings = useSettingsStore()
 const updater = useUpdaterStore()
 const project = useProjectStore()
 const preview = usePreviewStore()
+const session = useSessionStore()
 
 const commandMode = computed(() => query.value.startsWith('>') || !workspace.rootPath)
 const term = computed(() => (commandMode.value ? query.value.replace(/^>/, '') : query.value).trim().toLowerCase())
-
-async function openFolder(): Promise<void> {
-  const picked = await openDialog({ directory: true, multiple: false })
-  if (typeof picked !== 'string') return
-  await workspace.openFolder(picked)
-  settings.pushRecentFolder(picked)
-}
 
 async function openFile(): Promise<void> {
   const picked = await openDialog({ multiple: false })
@@ -56,21 +51,28 @@ async function openFile(): Promise<void> {
 }
 
 const commands = computed<Command[]>(() => [
-  ...project.actions.map(a => ({ id: 'project.' + a.id, label: a.label, category: project.isSinth ? 'Sinth' : 'Project', hint: [a.program, ...a.args].join(' '), run: () => project.runAction(a) })),
+  ...project.actions.map(a => ({ id: 'project.' + a.id, label: a.label, category: 'Project', hint: a.about ?? [a.program, ...a.args].join(' '), run: () => project.runAction(a) })),
   ...(project.isSinth ? [
-    { id: 'preview.toggle', label: preview.visible ? 'Hide Preview' : 'Show Preview', category: 'View', hint: platformShortcut('Ctrl+Shift+V'), run: () => preview.toggle() },
-    { id: 'sinth.skill', label: 'Install AI Agent Skill', category: 'Sinth', hint: 'sinth skill', run: () => project.runAction(project.skillAction) },
+    { id: 'sinth.skill', label: 'Teach AI agents Sinth', category: 'Project', hint: 'Adds the Sinth skill to this project', run: () => project.runAction(project.skillAction) },
+    { id: 'preview.toggle', label: preview.visible ? 'Hide preview' : 'Show preview', category: 'View', hint: platformShortcut('Ctrl+Shift+V'), run: () => preview.toggle() },
   ] : []),
-  { id: 'folder.open', label: 'Open Folder', category: 'File', hint: platformShortcut('Ctrl+Shift+O'), run: openFolder },
-  { id: 'file.open', label: 'Open File', category: 'File', run: openFile },
-  { id: 'file.closeTab', label: 'Close Tab', category: 'File', hint: platformShortcut('Ctrl+W'), run: () => { if (editor.activeTabId) void editor.requestClose(editor.activeTabId) } },
-  { id: 'file.closeAll', label: 'Close All Tabs', category: 'File', run: () => { void editor.requestCloseAll() } },
-  { id: 'view.terminal', label: 'Toggle Terminal', category: 'View', hint: platformShortcut('Ctrl+`'), run: () => window.dispatchEvent(new CustomEvent('sinth:toggle-terminal')) },
-  { id: 'view.newTerminal', label: 'New Terminal', category: 'View', hint: platformShortcut('Ctrl+Shift+`'), run: () => window.dispatchEvent(new CustomEvent('sinth:new-terminal')) },
-  { id: 'view.sidebar', label: 'Toggle Sidebar', category: 'View', hint: platformShortcut('Ctrl+B'), run: () => { settings.sidebarVisible = !settings.sidebarVisible } },
-  { id: 'view.statusBar', label: 'Toggle Status Bar', category: 'View', run: () => { settings.statusBarVisible = !settings.statusBarVisible } },
-  { id: 'update.check', label: 'Check for Updates', category: 'Help', run: () => updater.checkForUpdate() },
-  { id: 'settings.reset', label: 'Reset All Settings', category: 'Settings', run: () => settings.reset() }
+  { id: 'project.new', label: 'New project', category: 'File', run: () => session.newProject() },
+  { id: 'folder.open', label: 'Open folder', category: 'File', hint: platformShortcut('Ctrl+Shift+O'), run: () => session.pickFolder() },
+  ...(workspace.rootPath ? [{ id: 'folder.close', label: 'Close folder', category: 'File', run: () => session.closeFolder() }] : []),
+  { id: 'file.open', label: 'Open file', category: 'File', run: openFile },
+  ...(editor.tabs.length ? [
+    { id: 'file.closeTab', label: 'Close file', category: 'File', hint: platformShortcut('Ctrl+W'), run: () => { if (editor.activeTabId) void editor.requestClose(editor.activeTabId) } },
+    { id: 'file.closeAll', label: 'Close all files', category: 'File', run: () => { void editor.requestCloseAll() } },
+  ] : []),
+  ...(workspace.rootPath ? [
+    { id: 'view.terminal', label: settings.terminalOpen ? 'Hide terminal' : 'Show terminal', category: 'View', hint: platformShortcut('Ctrl+`'), run: () => window.dispatchEvent(new CustomEvent('sinth:toggle-terminal')) },
+    { id: 'view.newTerminal', label: 'New terminal', category: 'View', hint: platformShortcut('Ctrl+Shift+`'), run: () => window.dispatchEvent(new CustomEvent('sinth:new-terminal')) },
+    { id: 'view.sidebar', label: settings.sidebarVisible ? 'Hide side bar' : 'Show side bar', category: 'View', hint: platformShortcut('Ctrl+B'), run: () => { settings.sidebarVisible = !settings.sidebarVisible } },
+  ] : []),
+  { id: 'view.statusBar', label: settings.statusBarVisible ? 'Hide status bar' : 'Show status bar', category: 'View', run: () => { settings.statusBarVisible = !settings.statusBarVisible } },
+  { id: 'settings.open', label: 'Settings', category: 'Sinth IDE', hint: platformShortcut('Ctrl+,'), run: () => { session.settingsOpen = true } },
+  { id: 'setup.open', label: 'Setup', category: 'Sinth IDE', hint: 'Install Node.js and Sinth', run: () => { session.setupOpen = true } },
+  { id: 'update.check', label: 'Check for updates', category: 'Sinth IDE', run: () => updater.checkForUpdate() },
 ])
 
 const filteredCommands = computed(() => {
@@ -227,7 +229,7 @@ function onKeyDown(e: KeyboardEvent): void {
             </li>
           </template>
         </ul>
-        <div v-else class="palette__empty">{{ commandMode ? 'No matching commands' : files.length ? 'No matching files' : 'Loading files' }}</div>
+        <div v-else class="palette__empty">{{ commandMode ? 'No command has this name.' : files.length ? 'No file has this name.' : 'Loading files' }}</div>
       </div>
     </div>
   </Transition>
@@ -245,7 +247,7 @@ function onKeyDown(e: KeyboardEvent): void {
 .palette__category { color: var(--fg-muted); }
 .palette__label { white-space: nowrap; }
 .palette__dir { flex: 1; min-width: 0; font-size: 12px; color: var(--fg-subtle); }
-.palette__hint { margin-left: auto; font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-subtle); white-space: nowrap; }
+.palette__hint { margin-left: auto; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; }
 .palette__empty { padding: 22px; text-align: center; color: var(--fg-muted); font-size: 12.5px; }
 .palette-enter-active, .palette-leave-active { transition: opacity 120ms var(--ease); }
 .palette-enter-from, .palette-leave-to { opacity: 0; }

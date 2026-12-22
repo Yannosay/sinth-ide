@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { pathKey } from '@/lib/paths'
 
 const STORAGE_KEY = 'sinth-ide:settings:v1'
 
@@ -29,6 +30,11 @@ export interface SettingsSnapshot {
   terminalOpen: boolean
   recentFolders: string[]
   recentFiles: string[]
+  /** The folder to open at the next start; null after it was closed. */
+  lastFolder: string | null
+  /** Where new projects are created. */
+  projectsFolder: string
+  setupDone: boolean
 }
 
 const DEFAULTS: SettingsSnapshot = {
@@ -52,7 +58,10 @@ const DEFAULTS: SettingsSnapshot = {
   terminalHeight: 240,
   terminalOpen: false,
   recentFolders: [],
-  recentFiles: []
+  recentFiles: [],
+  lastFolder: null,
+  projectsFolder: '',
+  setupDone: false
 }
 
 export const useSettingsStore = defineStore('settings', () => {
@@ -78,6 +87,10 @@ export const useSettingsStore = defineStore('settings', () => {
   const recentFolders = ref<string[]>(DEFAULTS.recentFolders)
   const recentFiles = ref<string[]>(DEFAULTS.recentFiles)
 
+  const lastFolder = ref<string | null>(DEFAULTS.lastFolder)
+  const projectsFolder = ref(DEFAULTS.projectsFolder)
+  const setupDone = ref(DEFAULTS.setupDone)
+
   const loaded = ref(false)
 
   function snapshot(): SettingsSnapshot {
@@ -102,7 +115,10 @@ export const useSettingsStore = defineStore('settings', () => {
       terminalHeight: terminalHeight.value,
       terminalOpen: terminalOpen.value,
       recentFolders: recentFolders.value,
-      recentFiles: recentFiles.value
+      recentFiles: recentFiles.value,
+      lastFolder: lastFolder.value,
+      projectsFolder: projectsFolder.value,
+      setupDone: setupDone.value
     }
   }
 
@@ -134,6 +150,9 @@ export const useSettingsStore = defineStore('settings', () => {
       if (typeof p.terminalOpen === 'boolean') terminalOpen.value = p.terminalOpen
       if (Array.isArray(p.recentFolders)) recentFolders.value = p.recentFolders.filter(x => typeof x === 'string')
       if (Array.isArray(p.recentFiles)) recentFiles.value = p.recentFiles.filter(x => typeof x === 'string')
+      lastFolder.value = p.lastFolder === undefined ? recentFolders.value[0] ?? null : typeof p.lastFolder === 'string' ? p.lastFolder : null
+      if (typeof p.projectsFolder === 'string') projectsFolder.value = p.projectsFolder
+      if (typeof p.setupDone === 'boolean') setupDone.value = p.setupDone
     } catch (err) {
       console.warn('[settings] load failed:', err)
     } finally {
@@ -163,7 +182,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function pushRecentFolder(p: string): void {
-    recentFolders.value = [p, ...recentFolders.value.filter(x => x !== p)].slice(0, 12)
+    recentFolders.value = [p, ...recentFolders.value.filter(x => pathKey(x) !== pathKey(p))].slice(0, 12)
   }
 
   function pushRecentFile(p: string): void {
@@ -181,7 +200,7 @@ export const useSettingsStore = defineStore('settings', () => {
     editorMinimap, editorLineNumbers, editorRenderWhitespace, editorBracketPairColorization,
     terminalFontSize, terminalShell, runTarget, previewWidth, autoCheckUpdates,
     sidebarVisible, statusBarVisible, sidebarWidth, terminalHeight, terminalOpen,
-    recentFolders, recentFiles,
+    recentFolders, recentFiles, lastFolder, projectsFolder, setupDone,
     load, reset, pushRecentFolder, pushRecentFile
   }
 })

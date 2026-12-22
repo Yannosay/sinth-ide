@@ -1,9 +1,12 @@
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use portable_pty::{native_pty_system, Child, CommandBuilder, PtySize};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
@@ -18,6 +21,29 @@ struct TerminalOutput {
 #[derive(Clone, Serialize)]
 struct TerminalExit {
     id: u32,
+    code: Option<u32>,
+}
+
+const POLL: Duration = Duration::from_millis(60);
+const DRAIN: Duration = Duration::from_secs(2);
+
+/// Waits for a session's process, then releases its terminal and returns the exit code once all output was read.
+///
+/// On Windows the output of a pseudoconsole only ends when its master side is dropped, so waiting
+/// for the end of the output alone would never notice that a command finished.
+fn wait_for_exit(id: u32, child: &Mutex<Box<dyn Child + Send + Sync>>, sessions: &Mutex<HashMap<u32, PtySession>>, output_done: &Receiver<()>) -> Option<u32> {
+    let code = loop {
+        match child.lock().ok()?.try_wait() {
+            Ok(Some(status)) => break Some(status.exit_code()),
+            Ok(None) => {}
+            Err(_) => break None,
+        }
+        std::thread::sleep(POLL);
+    };
+    let session = sessions.lock().ok().and_then(|mut map| map.remove(&id));
+    drop(session);
+    let _ = output_done.recv_timeout(DRAIN);
+    code
 }
 
 /// Decodes the complete UTF-8 prefix of `pending` and keeps a trailing partial sequence
@@ -165,7 +191,7 @@ pub async fn spawn_terminal(
     let writer = pair.master.take_writer().map_err(|e| format!("take_writer: {e}"))?;
 
     let writer: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(writer));
-    let child: Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>> = Arc::new(Mutex::new(child));
+    let child: Arc<Mutex<Box<dyn Child + Send + Sync>>> = Arc::new(Mutex::new(child));
 
     let sessions = state.sessions.clone();
     sessions.lock().map_err(|e| format!("lock: {e}"))?.insert(
@@ -178,7 +204,7 @@ pub async fn spawn_terminal(
     );
 
     let app_reader = app.clone();
-    let sessions_reader = sessions.clone();
+    let (output_done, output_ended) = channel();
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
         let mut pending: Vec<u8> = Vec::new();
@@ -198,10 +224,11 @@ pub async fn spawn_terminal(
         if !pending.is_empty() {
             let _ = app_reader.emit("terminal-output", TerminalOutput { id, data: String::from_utf8_lossy(&pending).into_owned() });
         }
-        let _ = app_reader.emit("terminal-exit", TerminalExit { id });
-        if let Ok(mut map) = sessions_reader.lock() {
-            map.remove(&id);
-        }
+        let _ = output_done.send(());
+    });
+    std::thread::spawn(move || {
+        let code = wait_for_exit(id, &child, &sessions, &output_ended);
+        let _ = app.emit("terminal-exit", TerminalExit { id, code });
     });
 
     Ok(id)
@@ -234,8 +261,8 @@ pub async fn resize_terminal(state: State<'_, TerminalState>, id: u32, cols: u16
 
 #[tauri::command]
 pub async fn kill_terminal(state: State<'_, TerminalState>, id: u32) -> Result<(), String> {
-    let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
-    if let Some(session) = sessions.remove(&id) {
+    let session = state.sessions.lock().map_err(|e| format!("lock: {e}"))?.remove(&id);
+    if let Some(session) = session {
         if let Ok(mut child) = session.child.lock() {
             let _ = child.kill();
         }
@@ -244,7 +271,38 @@ pub async fn kill_terminal(state: State<'_, TerminalState>, id: u32) -> Result<(
 }
 #[cfg(test)]
 mod tests {
-    use super::{shell_args, take_utf8};
+    use super::*;
+
+    #[test]
+    fn reports_the_exit_of_a_command_with_its_code() {
+        let pair = native_pty_system().openpty(PtySize { rows: 30, cols: 120, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let (shell, args) = if cfg!(windows) { ("cmd.exe", ["/d", "/c", "echo done& exit 3"].to_vec()) } else { ("/bin/sh", ["-c", "echo done; exit 3"].to_vec()) };
+        let mut cmd = CommandBuilder::new(shell);
+        cmd.args(args);
+        let child: Arc<Mutex<Box<dyn Child + Send + Sync>>> = Arc::new(Mutex::new(pair.slave.spawn_command(cmd).unwrap()));
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let writer = Arc::new(Mutex::new(pair.master.take_writer().unwrap()));
+        let sessions = Mutex::new(HashMap::from([(7, PtySession { master: pair.master, writer, child: child.clone() })]));
+        let (done, ended) = channel();
+        let output = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let mut buf = [0u8; 1024];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&buf[..n]);
+            }
+            let _ = done.send(());
+            String::from_utf8_lossy(&bytes).into_owned()
+        });
+        let started = std::time::Instant::now();
+        assert_eq!(wait_for_exit(7, &child, &sessions, &ended), Some(3));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(sessions.lock().unwrap().is_empty());
+        assert!(output.join().unwrap().contains("done"));
+    }
 
     #[test]
     fn runs_commands_through_each_shell() {

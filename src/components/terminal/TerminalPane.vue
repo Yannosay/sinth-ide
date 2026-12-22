@@ -30,6 +30,8 @@ export interface TaskRequest {
   actionId: string
   title: string
   command: string
+  /** The shell that runs it; null uses the system's. */
+  shell: string | null
   /** Where the server address opens once it is printed. */
   open: 'preview' | 'browser' | null
 }
@@ -49,12 +51,13 @@ interface Runtime {
   task: TaskRequest | null
   /** Recent plain-text output of a task, scanned for the server address. */
   tail: string
+  stopped: boolean
 }
 
 let runtimes: Runtime[] = []
 // Output that arrives before a terminal's xterm instance exists (the first shell prompt) waits here.
 const pendingOutput = new Map<number, string[]>()
-const exited = new Set<number>()
+const exited = new Map<number, number | null>()
 let globalUnlisten: UnlistenFn[] = []
 let resizeObserver: ResizeObserver | null = null
 const hostRef = ref<HTMLDivElement | null>(null)
@@ -75,7 +78,7 @@ async function spawnTerminal(cwdOverride?: string, task: TaskRequest | null = nu
   const cwd = cwdOverride ?? workspace.rootPath ?? ''
   const cols = 120
   const rows = 30
-  const shell = settings.terminalShell || undefined
+  const shell = (task ? task.shell : settings.terminalShell) || undefined
 
   let id: number
   try {
@@ -132,14 +135,14 @@ async function spawnTerminal(cwdOverride?: string, task: TaskRequest | null = nu
 
   term.onResize(({ cols: c, rows: r }) => { void invoke('resize_terminal', { id, cols: c, rows: r }).catch(() => undefined) })
 
-  runtimes.push({ id, term, fit, search, container, unlisten: null, cwd, userInteracted: !!task, task, tail: '' })
+  runtimes.push({ id, term, fit, search, container, unlisten: null, cwd, userInteracted: !!task, task, tail: '', stopped: false })
   if (task) tasks.start(task.actionId, id)
   for (const chunk of pendingOutput.get(id) ?? []) writeOutput(id, chunk)
   pendingOutput.delete(id)
 
   const title = task ? task.title : `Terminal ${store.instances.length + 1}`
   store.register({ id, title, cwd, alive: true })
-  if (exited.has(id)) onExit(id)
+  if (exited.has(id)) onExit(id, exited.get(id))
   setActive(id)
   return id
 }
@@ -209,6 +212,8 @@ async function stopTask(actionId: string): Promise<void> {
   const running = tasks.byAction(actionId)
   if (!running) return
   const id = running.terminalId
+  const rt = runtimes.find(r => r.id === id)
+  if (rt) rt.stopped = true
   try { await invoke('write_terminal', { id, data: '\x03' }) } catch { void 0 }
   setTimeout(() => {
     if (tasks.byTerminal(id)) void invoke('kill_terminal', { id }).catch(() => undefined).finally(() => { if (tasks.byTerminal(id)) onExit(id) })
@@ -261,13 +266,14 @@ async function runCommandInActive(command: string): Promise<void> {
   }
 }
 
-function onExit(id: number): void {
+function onExit(id: number, code: number | null = null): void {
   if (!isAlive(id) && !tasks.byTerminal(id)) return
-  store.markDead(id)
-  tasks.finish(id)
   const rt = runtimes.find(r => r.id === id)
-  const what = rt?.task ? 'task finished, press Enter to run it again' : 'process exited, press Enter to restart'
-  rt?.term.write(`\r\n\x1b[2m[${what}]\x1b[0m\r\n`)
+  const failed = !!rt?.task && !rt.stopped && !!code
+  store.markDead(id, failed)
+  tasks.finish(id)
+  const what = !rt?.task ? 'Closed. Press Enter to start again.' : rt.stopped ? 'Stopped. Press Enter to run it again.' : failed ? 'Failed. Press Enter to try again.' : 'Finished. Press Enter to run it again.'
+  rt?.term.write(`\r\n\x1b[${failed ? 31 : 2}m${what}\x1b[0m\r\n`)
 }
 
 async function interruptActive(): Promise<void> {
@@ -315,9 +321,9 @@ onMounted(async () => {
       if (runtimes.some(r => r.id === ev.payload.id)) writeOutput(ev.payload.id, ev.payload.data)
       else pendingOutput.set(ev.payload.id, [...(pendingOutput.get(ev.payload.id) ?? []), ev.payload.data])
     }),
-    listen<{ id: number }>('terminal-exit', ev => {
-      exited.add(ev.payload.id)
-      if (runtimes.some(r => r.id === ev.payload.id)) onExit(ev.payload.id)
+    listen<{ id: number; code: number | null }>('terminal-exit', ev => {
+      exited.set(ev.payload.id, ev.payload.code)
+      if (runtimes.some(r => r.id === ev.payload.id)) onExit(ev.payload.id, ev.payload.code)
     }),
   ])
   window.addEventListener('resize', onResize)
@@ -388,8 +394,10 @@ watch(() => workspace.rootPath, async (next, prev) => {
           type="button"
           class="terminal__tab"
           :class="{ 'terminal__tab--active': inst.id === store.activeId, 'terminal__tab--dead': !inst.alive }"
+          :title="inst.alive ? inst.title : inst.failed ? `${inst.title} failed` : `${inst.title} ended`"
           @click="setActive(inst.id)"
         >
+          <svg v-if="!inst.alive" class="terminal__tab-state" :class="{ 'terminal__tab-state--failed': inst.failed }" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="inst.failed ? 'M18 6 6 18M6 6l12 12' : 'm5 12.5 4.5 4.5L19 7.5'" /></svg>
           <span class="terminal__tab-label truncate">{{ inst.title }}</span>
           <span class="terminal__tab-close" role="button" :title="`Close ${inst.title}`" @click.stop="closeTerminal(inst.id)">
             <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -402,7 +410,7 @@ watch(() => workspace.rootPath, async (next, prev) => {
         <div v-if="searchVisible" class="terminal__search">
           <input v-model="searchQuery" type="search" placeholder="Find" @keydown.enter="runSearch">
         </div>
-        <IconButton title="Restart active shell" size="sm" :disabled="store.activeId === null" @click="() => { if (store.activeId !== null) restartTerminal(store.activeId) }">
+        <IconButton title="Restart" size="sm" :disabled="store.activeId === null" @click="() => { if (store.activeId !== null) restartTerminal(store.activeId) }">
           <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></svg>
         </IconButton>
         <IconButton title="Find" size="sm" @click="searchVisible = !searchVisible">
@@ -413,6 +421,9 @@ watch(() => workspace.rootPath, async (next, prev) => {
         </IconButton>
         <IconButton title="New terminal (Ctrl+Shift+`)" size="sm" @click="newTerminal">
           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+        </IconButton>
+        <IconButton title="Hide terminal (Ctrl+`)" size="sm" @click="settings.terminalOpen = false">
+          <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
         </IconButton>
       </div>
     </header>
@@ -428,7 +439,8 @@ watch(() => workspace.rootPath, async (next, prev) => {
 .terminal__tab { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; height: 24px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: 12px; transition: background 100ms, color 100ms; min-width: 90px; max-width: 200px; position: relative; }
 .terminal__tab:hover { background: var(--bg-2); color: var(--fg); }
 .terminal__tab--active { background: var(--bg-3); color: var(--fg); }
-.terminal__tab--dead .terminal__tab-label { text-decoration: line-through; opacity: 0.6; }
+.terminal__tab-state { flex: 0 0 auto; color: var(--success); }
+.terminal__tab-state--failed { color: var(--error); }
 .terminal__tab-label { flex: 1; min-width: 0; }
 .terminal__tab-close { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 3px; color: var(--fg-subtle); }
 .terminal__tab-close:hover { background: var(--bg-3); color: var(--fg); }

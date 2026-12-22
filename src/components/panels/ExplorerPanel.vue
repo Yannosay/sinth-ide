@@ -1,20 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { open } from '@tauri-apps/plugin-dialog'
 import { useWorkspaceStore, type FileNode } from '@/stores/workspace'
 import { useEditorStore } from '@/stores/editor'
-import { useSettingsStore } from '@/stores/settings'
 import { useConfirmStore } from '@/stores/confirm'
 import { useNoticesStore } from '@/stores/notices'
 import { basename, dirname } from '@/lib/paths'
 import IconButton from '@/components/ui/IconButton.vue'
-import Spinner from '@/components/ui/Spinner.vue'
 import FileIcon from '@/components/ui/FileIcon.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 
 const workspace = useWorkspaceStore()
 const editor = useEditorStore()
-const settings = useSettingsStore()
 const confirm = useConfirmStore()
 const notices = useNoticesStore()
 
@@ -32,23 +28,16 @@ const contextMenu = ref<null | { x: number; y: number; path: string; isDirectory
 
 const menuItems = computed(() => {
   if (!contextMenu.value) return []
-  const isDir = contextMenu.value.isDirectory
   return [
-    ...(isDir ? [{ id: 'new-file', label: 'New file' }, { id: 'new-folder', label: 'New folder' }] : []),
-    { id: 'rename', label: 'Rename' },
-    { id: 'reveal', label: 'Copy path' },
-    { id: 'delete', label: 'Delete', danger: true }
+    { id: 'new-file', label: 'New file' },
+    { id: 'new-folder', label: 'New folder' },
+    ...(contextMenu.value.path === workspace.rootPath ? [] : [
+      { id: 'rename', label: 'Rename', hint: 'F2', separator: true },
+      { id: 'reveal', label: 'Copy path' },
+      { id: 'delete', label: 'Delete', hint: 'Del', danger: true },
+    ]),
   ]
 })
-
-async function pickFolder(): Promise<void> {
-  const picked = await open({ directory: true, multiple: false })
-  if (typeof picked !== 'string') return
-  busy.value = true
-  try { await workspace.openFolder(picked); settings.pushRecentFolder(picked) }
-  catch (err) { notices.error('Could not open the folder', err) }
-  finally { busy.value = false }
-}
 
 async function refresh(): Promise<void> {
   busy.value = true
@@ -70,13 +59,42 @@ function onContextMenu(e: MouseEvent, node: FileNode): void {
   contextMenu.value = { x: e.clientX, y: e.clientY, path: node.path, isDirectory: node.isDirectory }
 }
 
+function onRootContextMenu(e: MouseEvent): void {
+  if (!workspace.rootPath) return
+  e.preventDefault()
+  contextMenu.value = { x: e.clientX, y: e.clientY, path: workspace.rootPath, isDirectory: true }
+}
+
+function onRowKey(e: KeyboardEvent, node: FileNode): void {
+  if (e.target !== e.currentTarget) return
+  const row = e.currentTarget as HTMLElement
+  const rowsOnPage = [...row.parentElement!.querySelectorAll<HTMLElement>('[role="treeitem"]')]
+  const focusRow = (step: number): void => rowsOnPage[rowsOnPage.indexOf(row) + step]?.focus()
+  const open = workspace.isExpanded(node.path)
+  const act: Record<string, () => void> = {
+    Enter: () => void onClickNode(node),
+    ' ': () => void onClickNode(node),
+    ArrowDown: () => focusRow(1),
+    ArrowUp: () => focusRow(-1),
+    ArrowRight: () => { if (node.isDirectory && !open) void workspace.toggle(node.path); else focusRow(1) },
+    ArrowLeft: () => { if (node.isDirectory && open) void workspace.toggle(node.path); else focusRow(-1) },
+    F2: () => void runMenu('rename', node),
+    Delete: () => void runMenu('delete', node),
+  }
+  if (!act[e.key]) return
+  e.preventDefault()
+  act[e.key]()
+}
+
+async function onMenuSelect(id: string): Promise<void> {
+  if (contextMenu.value) await runMenu(id, contextMenu.value)
+}
+
 function closeContextMenu(): void {
   contextMenu.value = null
 }
 
-async function onMenuSelect(id: string): Promise<void> {
-  const ctx = contextMenu.value
-  if (!ctx) return
+async function runMenu(id: string, ctx: { path: string; isDirectory: boolean }): Promise<void> {
 
   if (id === 'new-file' || id === 'new-folder') {
     const parentDir = ctx.isDirectory ? ctx.path : dirname(ctx.path)
@@ -191,16 +209,13 @@ function rowVisibleForInline(parentDir: string): boolean {
 <template>
   <div class="panel">
     <header class="panel__header">
-      <span class="panel__title">Explorer</span>
+      <span class="panel__title">Files</span>
       <div class="panel__actions">
         <IconButton title="New file" size="sm" :disabled="!workspace.rootPath" @click="startNewFileInRoot">
           <svg viewBox="0 0 24 24"><path d="M14 3v5h5M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM12 11v6M9 14h6" /></svg>
         </IconButton>
         <IconButton title="New folder" size="sm" :disabled="!workspace.rootPath" @click="startNewFolderInRoot">
           <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v6M9 14h6" /></svg>
-        </IconButton>
-        <IconButton title="Open folder (Ctrl+Shift+O)" size="sm" @click="pickFolder">
-          <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
         </IconButton>
         <IconButton title="Refresh" size="sm" :disabled="!workspace.rootPath || busy" @click="refresh">
           <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" /></svg>
@@ -209,22 +224,7 @@ function rowVisibleForInline(parentDir: string): boolean {
     </header>
 
     <div class="panel__body">
-      <div v-if="busy" class="panel__loading"><Spinner :size="16" /></div>
-
-      <div v-else-if="!workspace.rootPath" class="panel__empty">
-        <p class="panel__empty-title">No folder opened</p>
-        <p class="panel__empty-hint">Open a folder containing .sinth files to begin.</p>
-        <button class="panel__empty-btn" type="button" @click="pickFolder">Open Folder</button>
-        <ul v-if="settings.recentFolders.length" class="panel__recent">
-          <li v-for="p in settings.recentFolders.slice(0, 5)" :key="p">
-            <button type="button" class="panel__recent-btn" @click="workspace.openFolder(p)">
-              <span class="truncate">{{ p }}</span>
-            </button>
-          </li>
-        </ul>
-      </div>
-
-      <div v-else class="tree">
+      <div v-if="workspace.rootPath" class="tree" role="tree" aria-label="Files" @contextmenu.self="onRootContextMenu">
         <div v-if="rowVisibleForInline(workspace.rootPath!)" class="tree__row" :style="indentStyle(0)">
           <span class="tree__chevron" />
           <span class="tree__icon" />
@@ -243,6 +243,12 @@ function rowVisibleForInline(parentDir: string): boolean {
             class="tree__row"
             :class="{ 'tree__row--selected': workspace.selected === row.node.path }"
             :style="indentStyle(row.depth)"
+            role="treeitem"
+            tabindex="0"
+            :aria-level="row.depth + 1"
+            :aria-selected="workspace.selected === row.node.path"
+            :aria-expanded="row.node.isDirectory ? workspace.isExpanded(row.node.path) : undefined"
+            @keydown="onRowKey($event, row.node)"
             @click="onClickNode(row.node)"
             @contextmenu="onContextMenu($event, row.node)"
           >
@@ -302,18 +308,9 @@ function rowVisibleForInline(parentDir: string): boolean {
 .panel__title { font-size: 13px; font-weight: 500; color: var(--fg); }
 .panel__actions { display: flex; gap: 2px; }
 .panel__body { flex: 1; overflow: auto; min-height: 0; }
-.panel__loading { display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--fg-muted); }
-.panel__empty { padding: 24px 16px; text-align: center; }
-.panel__empty-title { margin: 0 0 4px; font-weight: 600; }
-.panel__empty-hint { margin: 0 0 16px; color: var(--fg-muted); font-size: 13px; }
-.panel__empty-btn { padding: 6px 14px; border-radius: var(--radius-md); background: var(--accent); color: var(--accent-fg); font-weight: 500; font-size: 13px; }
-.panel__empty-btn:hover { background: var(--accent-hover); }
-.panel__recent { list-style: none; margin: 20px 0 0; padding: 0; text-align: left; }
-.panel__recent li + li { margin-top: 4px; }
-.panel__recent-btn { width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--radius-sm); font-size: 13px; color: var(--fg-muted); }
-.panel__recent-btn:hover { background: var(--bg-2); color: var(--fg); }
-.tree { padding: 4px 0; }
-.tree__row { display: flex; align-items: center; gap: 4px; height: 22px; cursor: pointer; padding-right: 8px; font-size: 13px; color: var(--fg); transition: background 60ms; }
+.tree { min-height: 100%; padding: 4px 0 40px; }
+.tree__row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.tree__row { display: flex; align-items: center; gap: 4px; height: 26px; cursor: pointer; padding-right: 8px; font-size: 13px; color: var(--fg); transition: background 60ms; }
 .tree__row:hover { background: var(--bg-2); }
 .tree__row--selected { background: var(--accent-soft); }
 .tree__chevron { display: inline-flex; width: 12px; height: 12px; color: var(--fg-subtle); transition: transform 80ms; }

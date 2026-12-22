@@ -62,6 +62,7 @@ pub fn run() {
             commands::files::rename_path,
             commands::files::delete_path,
             commands::system::check_node_runtime,
+            commands::system::install_node,
             commands::terminal::spawn_terminal,
             commands::terminal::write_terminal,
             commands::terminal::resize_terminal,
@@ -73,6 +74,7 @@ pub fn run() {
             commands::compilers::activate_compiler,
             commands::sinth::sinth_check,
             commands::sinth::resolve_sinth,
+            commands::sinth::create_project,
         ])
         .build(tauri::generate_context!())
         .expect("fatal: tauri runtime initialization failed")

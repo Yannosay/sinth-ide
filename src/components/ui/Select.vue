@@ -1,11 +1,11 @@
 <script setup lang="ts">
 const model = defineModel<string>('modelValue', { required: true })
-defineProps<{ options: ReadonlyArray<{ value: string; label: string }>; disabled?: boolean }>()
+defineProps<{ options: ReadonlyArray<{ value: string; label: string }>; disabled?: boolean; label?: string }>()
 </script>
 
 <template>
   <div class="select">
-    <select v-model="model" :disabled="disabled">
+    <select v-model="model" :disabled="disabled" :aria-label="label">
       <option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option>
     </select>
     <svg class="select__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

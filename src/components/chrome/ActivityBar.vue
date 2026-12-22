@@ -1,7 +1,10 @@
 <script setup lang="ts">
-export type ActivityView = 'explorer' | 'search' | 'settings'
+import { platformShortcut } from '@/composables/useShortcutRouter'
 
-const view = defineModel<ActivityView>('view', { required: true })
+export type ActivityView = 'explorer' | 'search'
+
+defineProps<{ view: ActivityView; open: boolean }>()
+const emit = defineEmits<{ (e: 'select', view: ActivityView): void; (e: 'settings'): void }>()
 
 interface ActivityItem {
   id: ActivityView
@@ -10,7 +13,7 @@ interface ActivityItem {
 }
 
 const items: ActivityItem[] = [
-  { id: 'explorer', label: 'Explorer', shortcut: 'Ctrl+Shift+E' },
+  { id: 'explorer', label: 'Files', shortcut: 'Ctrl+Shift+E' },
   { id: 'search', label: 'Search', shortcut: 'Ctrl+Shift+F' }
 ]
 </script>
@@ -23,9 +26,10 @@ const items: ActivityItem[] = [
         :key="item.id"
         type="button"
         class="activity__btn"
-        :class="{ 'activity__btn--active': view === item.id }"
-        :title="`${item.label} (${item.shortcut})`"
-        @click="view = item.id"
+        :class="{ 'activity__btn--active': open && view === item.id }"
+        :title="`${item.label} (${platformShortcut(item.shortcut)})`"
+        :aria-pressed="open && view === item.id"
+        @click="emit('select', item.id)"
       >
         <svg v-if="item.id === 'explorer'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
@@ -40,9 +44,8 @@ const items: ActivityItem[] = [
       <button
         type="button"
         class="activity__btn"
-        :class="{ 'activity__btn--active': view === 'settings' }"
-        title="Settings (Ctrl+,)"
-        @click="view = 'settings'"
+        :title="`Settings (${platformShortcut('Ctrl+,')})`"
+        @click="emit('settings')"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3" />

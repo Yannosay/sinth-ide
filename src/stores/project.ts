@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useWorkspaceStore, type FileNode } from './workspace'
 import { useSettingsStore } from './settings'
+import { useCompilersStore } from './compilers'
 import { useTasksStore } from './tasks'
 import { joinPath } from '@/lib/paths'
 
@@ -16,8 +17,8 @@ export interface ProjectAction {
   args: string[]
   /** 'sinth' runs the resolved Sinth compiler; anything else is a program on PATH. */
   program: string
-  /** False for commands that do not take --root, such as `sinth create`. */
-  root?: boolean
+  /** What the action does, shown next to its name in menus. */
+  about?: string
 }
 
 export interface ResolvedCompiler {
@@ -44,18 +45,24 @@ export function isServer(action: ProjectAction): boolean {
   return action.kind === 'run' || action.kind === 'preview'
 }
 
-/** Quotes one argument for the shell the integrated terminal runs. */
-export function quoteArg(arg: string, shell: string): string {
-  if (/^[\w+:./\\-]+$/.test(arg)) return arg
-  const s = shell.toLowerCase()
-  if (isWindows && (s.includes('cmd') || s.endsWith('.bat'))) return `"${arg.replace(/"/g, '""')}"`
-  if (isWindows && !s.includes('bash') && !s.includes('sh.exe')) return `'${arg.replace(/'/g, "''")}'`
-  return `'${arg.replace(/'/g, `'\\''`)}'`
+const POSIX_SHELL = /(^|[\\/])(ba|z|da|k|fi)?sh(\.exe)?$/i
+const NODE_SCRIPTS = new Set(['npm', 'npx', 'pnpm', 'yarn'])
+
+/** Tasks run in PowerShell on Windows, unless the terminal is set to a POSIX shell such as Git Bash. */
+function taskShell(terminalShell: string): 'powershell' | 'posix' {
+  return isWindows && !POSIX_SHELL.test(terminalShell.trim()) ? 'powershell' : 'posix'
+}
+
+/** Quotes one argument for the shell a task runs in. */
+export function quoteArg(arg: string, shell: 'powershell' | 'posix'): string {
+  if (/^[\w+:./-]+$/.test(arg)) return arg
+  return shell === 'powershell' ? `'${arg.replace(/'/g, "''")}'` : `'${arg.replace(/'/g, `'\\''`)}'`
 }
 
 export const useProjectStore = defineStore('project', () => {
   const workspace = useWorkspaceStore()
   const settings = useSettingsStore()
+  const compilers = useCompilersStore()
 
   const kind = ref<ProjectKind>(null)
   const actions = ref<ProjectAction[]>([])
@@ -64,7 +71,7 @@ export const useProjectStore = defineStore('project', () => {
   let generation = 0
 
   const isSinth = computed(() => kind.value === 'sinth')
-  const nodeMissing = computed(() => !!compiler.value && !compiler.value.node && (kind.value === 'sinth' || kind.value === 'node'))
+  const nodeMissing = computed(() => compilers.checked && !compilers.nodeReady && (kind.value === 'sinth' || kind.value === 'node'))
 
   async function refreshCompiler(forRoot?: string): Promise<void> {
     const root = forRoot ?? workspace.rootPath
@@ -89,17 +96,17 @@ export const useProjectStore = defineStore('project', () => {
       if (usesSinth) {
         nextKind = 'sinth'
         next.push(
-          { id: 'dev', label: 'Run', kind: 'run', program: 'sinth', args: ['dev'] },
-          { id: 'build', label: 'Build', kind: 'build', program: 'sinth', args: ['build'] },
-          { id: 'preview', label: 'Preview', kind: 'preview', program: 'sinth', args: ['preview'] },
-          { id: 'check', label: 'Check', kind: 'check', program: 'sinth', args: ['check'] },
-          { id: 'deploy', label: 'Deploy', kind: 'deploy', program: 'sinth', args: ['deploy'] },
+          { id: 'dev', label: 'Run', kind: 'run', program: 'sinth', args: ['dev'], about: 'Start the site and update it on every save' },
+          { id: 'build', label: 'Build', kind: 'build', program: 'sinth', args: ['build'], about: 'Make the finished site in dist/' },
+          { id: 'preview', label: 'Try the build', kind: 'preview', program: 'sinth', args: ['preview'], about: 'Open the finished site in your browser' },
+          { id: 'check', label: 'Check', kind: 'check', program: 'sinth', args: ['check'], about: 'Look for mistakes in every file' },
+          { id: 'deploy', label: 'Deploy', kind: 'deploy', program: 'sinth', args: ['deploy'], about: 'Put the site online' },
         )
         // Projects set up with `sinth desktop init` also run and package as a native app.
         if (top.some(n => n.isDirectory && n.name === 'src-tauri')) {
           next.push(
-            { id: 'desktop', label: 'Run app', kind: 'preview', program: 'sinth', args: ['desktop', 'dev'] },
-            { id: 'desktop-build', label: 'Build app', kind: 'build', program: 'sinth', args: ['desktop', 'build'] },
+            { id: 'desktop', label: 'Run app', kind: 'preview', program: 'sinth', args: ['desktop', 'dev'], about: 'Start the desktop app' },
+            { id: 'desktop-build', label: 'Build app', kind: 'build', program: 'sinth', args: ['desktop', 'build'], about: 'Make installers' },
           )
         }
       } else if (pkg) {
@@ -128,19 +135,24 @@ export const useProjectStore = defineStore('project', () => {
     }
   }
 
+  /** PowerShell would pick npm.ps1, which fresh Windows installs refuse to run. */
+  function program(name: string, shell: 'powershell' | 'posix'): string {
+    return shell === 'powershell' && NODE_SCRIPTS.has(name) ? `${name}.cmd` : name
+  }
+
   /** The command line typed into the terminal for an action. Sinth commands always pass --root, so they work from any directory. */
   function commandLine(action: ProjectAction): string {
     const root = workspace.rootPath ?? ''
-    const shell = settings.terminalShell || (isWindows ? 'powershell' : 'sh')
+    const shell = taskShell(settings.terminalShell)
     const q = (a: string): string => quoteArg(a, shell)
     if (action.program === 'sinth') {
-      const args = (action.root === false ? action.args : [...action.args, '--root', root]).map(q).join(' ')
+      const args = [...action.args, '--root', root].map(q).join(' ')
       const entry = compiler.value?.entry
       if (entry) return `node ${q(entry)} ${args}`
-      return `npx --yes ${q('@yannosay/sinth@latest')} ${args}`
+      return `${program('npx', shell)} --yes ${q('@yannosay/sinth@latest')} ${args}`
     }
-    const cd = isWindows && !shell.toLowerCase().includes('cmd') ? `Set-Location -LiteralPath ${q(root)}; ` : isWindows ? `cd /d ${q(root)} && ` : `cd ${q(root)} && `
-    return cd + [action.program, ...action.args].map(q).join(' ')
+    const cd = shell === 'powershell' ? `Set-Location -LiteralPath ${q(root)}; ` : `cd ${q(root)} && `
+    return cd + [program(action.program, shell), ...action.args].map(q).join(' ')
   }
 
   /**
@@ -169,6 +181,7 @@ export const useProjectStore = defineStore('project', () => {
         actionId: action.id,
         title: action.label,
         command: commandLine(action),
+        shell: isWindows && taskShell(settings.terminalShell) === 'powershell' && !/(pwsh|powershell)(\.exe)?$/i.test(settings.terminalShell) ? null : settings.terminalShell || null,
         open: openTarget(action),
       },
     }))
@@ -177,10 +190,5 @@ export const useProjectStore = defineStore('project', () => {
   /** Installs the Sinth agent skill for the project (`sinth skill`). Needs Sinth 5.3.4 or newer. */
   const skillAction: ProjectAction = { id: 'skill', label: 'Install AI agent skill', kind: 'build', program: 'sinth', args: ['skill'] }
 
-  /** Creates a project with `sinth create`; `dir` is an absolute path. */
-  function createAction(dir: string, template: 'starter' | 'minimal' | 'blank'): ProjectAction {
-    return { id: 'create', label: 'Create project', kind: 'build', program: 'sinth', args: ['create', dir, '--template', template, '--yes'], root: false }
-  }
-
-  return { createAction, kind, actions, compiler, detecting, isSinth, nodeMissing, detect, refreshCompiler, commandLine, runAction, skillAction }
+  return { kind, actions, compiler, detecting, isSinth, nodeMissing, detect, refreshCompiler, commandLine, runAction, skillAction }
 })

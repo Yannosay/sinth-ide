@@ -87,6 +87,8 @@ const compilerLabel = computed(() => {
   return `Sinth ${c.version ?? ''}`.trim()
 })
 const needsCompiler = computed(() => project.isSinth && !!project.compiler?.node && !project.compiler.entry)
+const checkError = computed(() => diagnostics.lastError === 'NO_NODE' ? 'Sinth needs Node.js to check your files.' : diagnostics.lastError === 'NO_COMPILER' ? 'Install Sinth to check your files.' : diagnostics.lastError)
+function plural(n: number, word: string): string { return `${n} ${word}${n === 1 ? '' : 's'}` }
 const languageLabel = computed(() => LANGUAGE_NAMES[editor.activeTab?.language ?? 'plaintext'] ?? editor.activeTab?.language ?? '')
 const lineEnding = computed(() => editor.activeTab?.lineEnding?.toUpperCase() ?? null)
 const updateBadge = computed(() => updater.state === 'available' ? updater.availableVersion : null)
@@ -115,19 +117,19 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
   <footer class="status">
     <div class="status__left">
       <span v-if="workspace.rootPath && project.isSinth" class="status__problems-wrap">
-        <button class="status__item" type="button" title="Problems found by sinth check (runs on save)" @click="problemsOpen = !problemsOpen">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M15 9l-6 6M9 9l6 6" /></svg>
-          <span :class="{ 'status__count--error': diagnostics.errorCount > 0 }">{{ diagnostics.errorCount }}</span>
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20zM12 10v4M12 17h.01" /></svg>
-          <span :class="{ 'status__count--warn': diagnostics.warningCount > 0 }">{{ diagnostics.warningCount }}</span>
-          <span v-if="diagnostics.running" class="status__muted">Checking</span>
+        <button class="status__item" type="button" title="Mistakes in your files, checked on every save" :aria-expanded="problemsOpen" @click="problemsOpen = !problemsOpen">
+          <span v-if="diagnostics.errorCount" class="status__count--error">{{ plural(diagnostics.errorCount, 'error') }}</span>
+          <span v-if="diagnostics.warningCount" class="status__count--warn">{{ plural(diagnostics.warningCount, 'warning') }}</span>
+          <span v-if="diagnostics.lastError && !diagnostics.running">Not checked</span>
+          <span v-else-if="diagnostics.running && !diagnostics.items.length">Checking</span>
+          <span v-else-if="!diagnostics.items.length">No problems</span>
         </button>
         <div v-if="problemsOpen" class="problems">
           <div class="problems__head">
             <span>Problems</span>
-            <button class="status__item" type="button" title="Run sinth check again" @click="workspace.rootPath && diagnostics.check(workspace.rootPath)">Recheck</button>
+            <button class="status__item" type="button" title="Check every file again" @click="workspace.rootPath && diagnostics.check(workspace.rootPath)">Check again</button>
           </div>
-          <div v-if="diagnostics.items.length === 0" class="problems__empty">No problems found.</div>
+          <div v-if="diagnostics.items.length === 0" class="problems__empty">{{ diagnostics.lastError ? checkError : 'No problems found.' }}</div>
           <button v-for="(d, i) in diagnostics.items" :key="i" class="problems__row" type="button" @click="openProblem(d)">
             <span class="problems__sev" :class="d.severity === 'error' ? 'problems__sev--error' : 'problems__sev--warn'" />
             <span class="problems__msg">{{ d.message }}<span v-if="d.hint" class="problems__hint">{{ d.hint }}</span></span>
@@ -139,7 +141,7 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
         <button v-if="needsCompiler" class="status__item status__item--accent" type="button" :disabled="installing" :title="installError ?? 'Download the latest Sinth compiler from npm'" @click="installSinth">
           {{ installing ? 'Installing Sinth' : installError ? 'Sinth install failed, retry' : 'Install Sinth' }}
         </button>
-        <span v-else class="status__item status__item--static" :title="diagnostics.lastError ?? project.compiler?.entry ?? 'Install Node.js 18 or newer from nodejs.org'">{{ compilerLabel }}</span>
+        <span v-else class="status__item status__item--static" :title="diagnostics.lastError ?? project.compiler?.entry ?? 'Open the setup in the settings to install Node.js'">{{ compilerLabel }}</span>
         <button
           v-if="newerSinth"
           class="status__item status__item--accent"
@@ -159,11 +161,12 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
         <span v-if="lineEnding" class="status__item status__item--static">{{ lineEnding }}</span>
         <span class="status__item status__item--static">{{ languageLabel }}</span>
       </template>
-      <button class="status__item" type="button" :title="props.terminalVisible ? 'Hide terminal (Ctrl+`)' : 'Show terminal (Ctrl+`)'" @click="emit('toggle-terminal')">
+      <button v-if="workspace.rootPath || editor.tabs.length" class="status__item" type="button" :aria-pressed="props.terminalVisible" :title="props.terminalVisible ? 'Hide terminal (Ctrl+`)' : 'Show terminal (Ctrl+`)'" @click="emit('toggle-terminal')">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <path d="m7 9 3 3-3 3M12 15h5" />
           <rect x="3" y="4" width="18" height="16" rx="2" />
         </svg>
+        <span>Terminal</span>
       </button>
     </div>
   </footer>

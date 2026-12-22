@@ -1,6 +1,6 @@
 [package]
 name = "sinth-ide"
-version = "0.4.0"
+version = "0.5.0"
 description = "Professional desktop IDE for the Sinth language."
 authors = ["Yannosay Productions"]
 edition = "2021"
@@ -35,6 +35,9 @@ encoding_rs = "0.8"
 walkdir = "2"
 sha2 = "0.10"
 base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
 
 [profile.release]
 panic = "abort"
