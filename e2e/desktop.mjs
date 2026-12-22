@@ -7,24 +7,30 @@ import { chromium } from 'playwright-core'
 
 /**
  * Drives the built Windows app through a beginner's first session: setup, new project, Run, edit, save, build.
- * Usage: node e2e/desktop.mjs <path to a sinth-ide.exe built with its own identifier> [screenshot folder]
+ * Usage: node e2e/desktop.mjs <path to a sinth-ide.exe built with e2e/desktop.tauri.json> [screenshot folder]
  */
 const [exe, shots] = process.argv.slice(2)
 const port = 9333
 const projects = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sinth ide desktop ')))
-const app = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'ignore' })
+const app = spawn(exe, [], { stdio: 'inherit' })
+let exited
+app.on('exit', code => { exited = code })
 const step = name => console.log(`ok  ${name}`)
 
 async function connect() {
-  for (let i = 0; ; i++) {
-    try { return await chromium.connectOverCDP(`http://127.0.0.1:${port}`) } catch (err) { if (i > 60) throw err }
+  const deadline = Date.now() + 60000
+  for (;;) {
+    try { return await chromium.connectOverCDP(`http://127.0.0.1:${port}`) } catch (err) {
+      if (exited !== undefined) throw new Error(`The app exited with code ${exited}`)
+      if (Date.now() > deadline) throw err
+    }
     await new Promise(r => setTimeout(r, 250))
   }
 }
 
 try {
   const browser = await connect()
-  const page = browser.contexts()[0].pages()[0]
+  const page = browser.contexts()[0].pages()[0] ?? await browser.contexts()[0].waitForEvent('page')
   const errors = []
   page.on('pageerror', e => { if (e.message !== 'Canceled') errors.push(e.message) })
   const shot = name => shots ? page.screenshot({ path: path.join(shots, `desktop-${name}.png`) }) : undefined
