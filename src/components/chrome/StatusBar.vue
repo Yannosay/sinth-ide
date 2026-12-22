@@ -120,6 +120,7 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
         <button class="status__item" type="button" title="Mistakes in your files, checked on every save" :aria-expanded="problemsOpen" @click="problemsOpen = !problemsOpen">
           <span v-if="diagnostics.errorCount" class="status__count--error">{{ plural(diagnostics.errorCount, 'error') }}</span>
           <span v-if="diagnostics.warningCount" class="status__count--warn">{{ plural(diagnostics.warningCount, 'warning') }}</span>
+          <span v-if="diagnostics.hintCount && !diagnostics.errorCount && !diagnostics.warningCount">{{ plural(diagnostics.hintCount, 'hint') }}</span>
           <span v-if="diagnostics.lastError && !diagnostics.running">Not checked</span>
           <span v-else-if="diagnostics.running && !diagnostics.items.length">Checking</span>
           <span v-else-if="!diagnostics.items.length">No problems</span>
@@ -131,7 +132,7 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
           </div>
           <div v-if="diagnostics.items.length === 0" class="problems__empty">{{ diagnostics.lastError ? checkError : 'No problems found.' }}</div>
           <button v-for="(d, i) in diagnostics.items" :key="i" class="problems__row" type="button" @click="openProblem(d)">
-            <span class="problems__sev" :class="d.severity === 'error' ? 'problems__sev--error' : 'problems__sev--warn'" />
+            <span class="problems__sev" :class="`problems__sev--${d.severity}`" />
             <span class="problems__msg">{{ d.message }}<span v-if="d.hint" class="problems__hint">{{ d.hint }}</span></span>
             <span class="problems__loc">{{ d.loc ? `${relativePath(d.loc.file, workspace.rootPath)}:${d.loc.line}` : d.code }}</span>
           </button>
@@ -190,7 +191,8 @@ async function openProblem(d: SinthDiagnostic): Promise<void> {
 .problems__row:hover { background: var(--bg-3); }
 .problems__sev { width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; }
 .problems__sev--error { background: var(--error); }
-.problems__sev--warn { background: var(--warning); }
+.problems__sev--warning { background: var(--warning); }
+.problems__sev--hint { background: var(--accent); }
 .problems__msg { display: flex; flex-direction: column; gap: 2px; user-select: text; }
 .problems__hint { color: var(--fg-muted); font-size: 12px; }
 .problems__loc { color: var(--fg-subtle); font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }

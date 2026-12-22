@@ -166,6 +166,28 @@ test('Sinth IDE', options, async t => {
       assert.deepEqual(ide.errors, [])
     }),
 
+    t.test('shows hints apart from warnings and errors', async () => {
+      const file = { line: 2, col: 1 }
+      const hint = { severity: 'hint', code: 'W0311', message: 'Button is the plain HTML element here', hint: 'Import it' }
+      const warnings = []
+      const { ide, root } = await start({ backend: { sinth_check: () => JSON.stringify({ version: 1, errors: [], warnings }) } })
+      warnings.push({ ...hint, loc: { ...file, file: path.join(root, 'pages', 'index.sinth') } })
+      await ide.row('pages').click()
+      await ide.row('index.sinth').click()
+      await expectTab(ide, 'index.sinth', 'home page')
+      const status = ide.page.getByTitle('Mistakes in your files, checked on every save')
+      await status.click()
+      await ide.page.getByRole('button', { name: 'Check again' }).click()
+      await status.getByText('1 hint', { exact: true }).waitFor({ timeout: 5000 })
+      await ide.page.locator('.problems__sev--hint').waitFor()
+      await ide.page.locator('.squiggly-info').waitFor({ state: 'attached', timeout: 5000 })
+      warnings.push({ ...warnings[0], severity: 'warning', code: 'W0301' })
+      await ide.page.getByRole('button', { name: 'Check again' }).click()
+      await status.getByText('1 warning', { exact: true }).waitFor({ timeout: 5000 })
+      assert.equal(await status.getByText('hint').count(), 0)
+      assert.deepEqual(ide.errors, [])
+    }),
+
     t.test('switches projects without mixing their files and asks about unsaved ones', async () => {
       const { ide, root } = await start()
       await ide.row('pages').click()
@@ -196,7 +218,7 @@ test('Sinth IDE', options, async t => {
       const { ide } = await start({ restore: false, backend: {
         check_node_runtime: () => node,
         install_node: () => (node = { ...node, version: 'v22.1.0' }),
-        list_available_compilers: () => ['5.9.0', '5.8.0', '6.0.0-beta.1'].map(version => ({ version, deprecated: false })),
+        list_available_compilers: () => ['5.9.0', '5.8.0', '5.10.0-beta.1'].map(version => ({ version, deprecated: false })),
         list_installed_compilers: () => ({ installed: active ? [{ version: active, active: true }] : [], active }),
         install_compiler: a => { if (a.version === '5.9.0') throw new Error('No connection') },
         activate_compiler: a => { active = a.version },

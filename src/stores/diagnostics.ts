@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { pathKey } from '@/lib/paths'
 
 export interface SinthDiagnostic {
-  severity: 'error' | 'warning'
+  severity: 'error' | 'warning' | 'hint'
   code: string
   message: string
   hint?: string
@@ -26,6 +26,7 @@ export const useDiagnosticsStore = defineStore('diagnostics', () => {
 
   const errorCount = computed(() => items.value.filter(d => d.severity === 'error').length)
   const warningCount = computed(() => items.value.filter(d => d.severity === 'warning').length)
+  const hintCount = computed(() => items.value.filter(d => d.severity === 'hint').length)
 
   function forFile(path: string): SinthDiagnostic[] {
     const key = pathKey(path)
@@ -63,5 +64,5 @@ export const useDiagnosticsStore = defineStore('diagnostics', () => {
     revision.value++
   }
 
-  return { items, running, lastError, revision, errorCount, warningCount, forFile, check, clear }
+  return { items, running, lastError, revision, errorCount, warningCount, hintCount, forFile, check, clear }
 })

@@ -25,7 +25,7 @@ function applyMarkers(): void {
     const word = model.getWordAtPosition({ lineNumber: safeLine, column: Math.min(col, model.getLineMaxColumn(safeLine)) })
     const end = Math.max(col + (d.loc?.length ?? 1), word?.endColumn ?? col + 1)
     return {
-      severity: d.severity === 'error' ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+      severity: d.severity === 'error' ? monaco.MarkerSeverity.Error : d.severity === 'hint' ? monaco.MarkerSeverity.Info : monaco.MarkerSeverity.Warning,
       message: d.hint ? `${d.message}
 ${d.hint}` : d.message,
       code: d.code,
