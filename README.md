@@ -9,7 +9,7 @@ The desktop editor for [Sinth](https://github.com/Yannosay/sinth) projects, buil
 - **Open any folder and press Run.** The title bar detects Sinth projects (a `sinth.config.json`, the `@yannosay/sinth` dependency, or just a `.sinth` file) and offers Run, Build, Preview, Check and Deploy. Each runs in its own terminal tab with the right compiler and `--root`, and Run turns into **Stop** while the server runs.
 - **Built-in preview.** Run shows the page next to the editor and updates it on every save, with phone and tablet sizes (Ctrl+Shift+V). Settings can send Run to your browser instead.
 - **Desktop apps.** Projects set up with `sinth desktop init` get Run app and Build app, for native installers on Windows, macOS and Linux.
-- **Guided setup.** The first start checks for Node.js and Sinth and installs what is missing, in the version you choose.
+- **Guided setup.** The first start checks for Node.js and Sinth and helps you install what is missing.
 - **New project** creates a site, opens it and shows its first page, with **quick open** (Ctrl+P) for every file in the folder.
 - **Safe with outside edits.** Open files pick up changes from git, formatters or AI agents, and closing a tab or the window asks before unsaved work is lost.
 - **Zero setup compiler.** Sinth IDE uses the project's own `node_modules` compiler first, then a version installed from Settings, then a global install. If none exists, the status bar offers a one-click install of the latest release (verified against the npm registry's SHA-512 hash), and it offers an update when the project's Sinth is outdated.
@@ -23,9 +23,9 @@ The desktop editor for [Sinth](https://github.com/Yannosay/sinth) projects, buil
 
 ## Install
 
-Download the installer for your platform from [Releases](https://github.com/Yannosay/sinth-ide/releases): `.msi` or `-setup.exe` for Windows, `.dmg` (Apple Silicon and Intel) for macOS, `.AppImage`, `.deb` or `.rpm` for Linux.
+**[Download Sinth IDE](https://sinth.yannosay.com/download)** for Windows, macOS (Apple silicon and Intel) or Linux. All files are also in the [releases](https://github.com/Yannosay/sinth-ide/releases).
 
-The macOS app is not notarized yet. The first time, right-click Sinth IDE in Applications and choose **Open**. On Windows, SmartScreen may ask you to confirm with **More info → Run anyway**.
+The macOS app is not notarized yet. After the first start was stopped, choose **Open Anyway** in System Settings under Privacy & Security. On Windows, SmartScreen may ask you to confirm with **More info → Run anyway**.
 
 Sinth runs on [Node.js](https://nodejs.org) 18 or newer. The setup can install it on Windows and links to the download on other systems. On macOS and Linux the IDE reads your login shell's `PATH`, so Node from Homebrew, nvm, fnm or Volta is found.
 
