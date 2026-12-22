@@ -1,7 +1,7 @@
 import type * as Monaco from 'monaco-editor'
 import {
   SINTH_DIRECTIVES, SINTH_ELEMENTS, SINTH_EVENT_MODIFIERS, SINTH_EVENTS, SINTH_KEYWORDS, SINTH_LANGUAGE_ID,
-  SINTH_META_KEYS, SINTH_TYPES, SINTH_UI_COMPONENTS,
+  SINTH_META_KEYS, SINTH_TYPES, SINTH_UI_COMPONENTS, SINTH_UI_FUNCTIONS,
 } from './constants'
 
 const KEYWORD_DOCS: Readonly<Record<string, string>> = {
@@ -23,6 +23,12 @@ const KEYWORD_DOCS: Readonly<Record<string, string>> = {
 function rangeAt(model: Monaco.editor.ITextModel, position: Monaco.Position): Monaco.IRange {
   const word = model.getWordUntilPosition(position)
   return { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn }
+}
+
+const UI_DOCS: Readonly<Record<string, string>> = { ...SINTH_UI_COMPONENTS, ...SINTH_UI_FUNCTIONS }
+
+function uiNamespaces(model: Monaco.editor.ITextModel): string[] {
+  return Array.from(model.getValue().matchAll(/^[ \t]*import\s+\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s+["']sinth:ui["']/gm), m => m[1])
 }
 
 function insideAttributeList(model: Monaco.editor.ITextModel, position: Monaco.Position): boolean {
@@ -64,6 +70,18 @@ export function registerSinthProviders(monaco: typeof Monaco): void {
         return { suggestions }
       }
 
+      const namespaces = uiNamespaces(model)
+      const access = before.match(/(?:^|[^\w$.])([A-Za-z_$][\w$]*)\.\w*$/)
+      if (access && namespaces.includes(access[1])) {
+        for (const [name, sig] of Object.entries(SINTH_UI_COMPONENTS)) {
+          suggestions.push({ label: { label: name, description: 'sinth:ui' }, kind: Kind.Class, insertText: name, range, documentation: sig })
+        }
+        for (const [name, sig] of Object.entries(SINTH_UI_FUNCTIONS)) {
+          suggestions.push({ label: { label: name, description: 'sinth:ui' }, kind: Kind.Function, insertText: `${name}($0)`, insertTextRules: Snippet, range, documentation: sig })
+        }
+        return { suggestions }
+      }
+
       if (insideAttributeList(model, position)) {
         for (const [name, doc] of Object.entries(SINTH_DIRECTIVES)) {
           suggestions.push({ label: name, kind: Kind.Property, insertText: `${name}: $0`, insertTextRules: Snippet, range, documentation: doc })
@@ -84,7 +102,8 @@ export function registerSinthProviders(monaco: typeof Monaco): void {
         })
       }
       for (const [name, sig] of Object.entries(SINTH_UI_COMPONENTS)) {
-        suggestions.push({ label: { label: name, description: 'sinth:ui' }, kind: Kind.Class, insertText: name, range, documentation: sig, sortText: 'y' + name })
+        const used = namespaces.length ? `${namespaces[0]}.${name}` : name
+        suggestions.push({ label: { label: used, description: 'sinth:ui' }, kind: Kind.Class, insertText: used, filterText: name, range, documentation: sig, sortText: 'y' + name })
       }
       for (const k of SINTH_KEYWORDS) suggestions.push({ label: k, kind: Kind.Keyword, insertText: k, range, documentation: KEYWORD_DOCS[k] })
       for (const t of SINTH_TYPES) suggestions.push({ label: t, kind: Kind.TypeParameter, insertText: t, range, detail: t === 'int' ? 'deprecated: use num' : 'type' })
@@ -103,6 +122,8 @@ export function registerSinthProviders(monaco: typeof Monaco): void {
       if (!word) return null
       const w = word.word
       const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn)
+      const ns = model.getLineContent(position.lineNumber).slice(0, word.startColumn - 1).match(/([A-Za-z_$][\w$]*)\.$/)
+      if (ns && UI_DOCS[w] && uiNamespaces(model).includes(ns[1])) return { range, contents: [{ value: `**${w}** (sinth:ui)` }, { value: '`' + UI_DOCS[w] + '`' }] }
       const element = SINTH_ELEMENTS.find(e => e.name === w)
       if (element) return { range, contents: [{ value: `**${w}** → \`<${element.tag}>\`` }, ...(element.note ? [{ value: element.note }] : [])] }
       if (SINTH_UI_COMPONENTS[w]) return { range, contents: [{ value: `**${w}** (sinth:ui)` }, { value: '`' + SINTH_UI_COMPONENTS[w] + '`' }] }

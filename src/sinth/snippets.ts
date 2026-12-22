@@ -17,6 +17,7 @@ const SNIPPETS: SnippetDef[] = [
   { label: 'form', detail: 'Form with binding and submit', body: 'var str ${1:email} = ""\n\nfunction submit() {\n  $0\n}\n\nForm(onSubmit.prevent: submit()) {\n  Input(type: "email", model: ${1:email}, required)\n  SubmitButton { "Send" }\n}' },
   { label: 'fetch', detail: 'Load data on mount', body: 'var obj[] ${1:items} = []\nvar bool loading = true\n\nonMount {\n  const res = await fetch("${2:/api/items}")\n  ${1:items} = await res.json()\n  loading = false\n}' },
   { label: 'import-ui', detail: 'Import sinth:ui components', body: 'import { ${1:Button, Card} } from "sinth:ui"' },
+  { label: 'import-ui-all', detail: 'Import sinth:ui as UI.Button, UI.Card, ...', body: 'import * as ${1:UI} from "sinth:ui"' },
   { label: 'style', detail: 'Style block', body: 'style {\n  ${1:main} {\n    $0\n  }\n}' },
 ]
 

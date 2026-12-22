@@ -130,6 +130,20 @@ test('Sinth IDE', options, async t => {
       assert.deepEqual(ide.errors, [])
     }),
 
+    t.test('completes the components of a namespace import', async () => {
+      const { ide } = await start()
+      await ide.row('pages').click()
+      await ide.row('index.sinth').click()
+      await expectTab(ide, 'index.sinth', 'home page')
+      await ide.page.locator('.monaco-editor').first().click()
+      await ide.page.keyboard.press('Control+a')
+      await ide.page.keyboard.type('import * as UI from "sinth:ui"\n\nUI.', { delay: 15 })
+      await ide.page.locator('.suggest-widget .monaco-list-row', { hasText: 'Accordion' }).first().waitFor({ timeout: 5000 })
+      await ide.page.keyboard.type('Butt', { delay: 15 })
+      await ide.page.locator('.suggest-widget .monaco-list-row.focused', { hasText: 'Button' }).waitFor({ timeout: 5000 })
+      assert.deepEqual(ide.errors, [])
+    }),
+
     t.test('starts without a shell and opens one on demand', async () => {
       const { ide } = await start()
       await ide.row('pages').waitFor()

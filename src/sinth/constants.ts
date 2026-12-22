@@ -64,8 +64,13 @@ export const SINTH_UI_COMPONENTS: Readonly<Record<string, string>> = {
   Kbd: 'Kbd { "Ctrl" }',
   Avatar: 'Avatar(name, src?, size)',
   Spinner: 'Spinner(size, label)',
+  Panel: 'Panel(title?) for controls over a map or picture',
   Navbar: 'Navbar(brand?, brandHref) with links as children',
   Divider: 'Divider(label?)',
+}
+
+export const SINTH_UI_FUNCTIONS: Readonly<Record<string, string>> = {
+  toast: 'toast(message, tone: "info" | "success" | "warning" | "danger", duration) needs one Toaster() on the page',
 }
 
 export const SINTH_TYPES: readonly string[] = ['str', 'num', 'bool', 'obj', 'ui', 'any', 'void', 'fn', 'int']

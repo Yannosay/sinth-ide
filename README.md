@@ -12,7 +12,7 @@ The desktop editor for [Sinth](https://github.com/Yannosay/sinth) projects, buil
 - **New project** from the welcome screen, and **quick open** (Ctrl+P) for every file in the folder.
 - **Safe with outside edits.** Open files pick up changes from git, formatters or AI agents, and closing a tab or the window asks before unsaved work is lost.
 - **Zero setup compiler.** Sinth IDE uses the project's own `node_modules` compiler first, then a version installed from Settings, then a global install. If none exists, the status bar offers a one-click install of the latest release (verified against the npm registry's SHA-512 hash), and it offers an update when the project's Sinth is outdated.
-- **Sinth-aware editor**: highlighting for markup, styles and scripts; completions for elements, all 30 `sinth:ui` components, `sinth:ui`, `sinth:data`, `sinth:env` and `sinth:desktop` imports, attributes, events, modifiers and metadata; hover documentation; snippets; formatting.
+- **Sinth-aware editor**: highlighting for markup, styles and scripts; completions for elements, all 31 `sinth:ui` components, `sinth:ui`, `sinth:data`, `sinth:env` and `sinth:desktop` imports, attributes, events, modifiers and metadata; hover documentation; snippets; formatting.
 - **Inline diagnostics**: every save runs `sinth check`; errors and warnings show in the editor, and the Problems list in the status bar jumps to each one.
 - **Command palette for everything** (Ctrl+Shift+P): Run, Build, Preview, Check, Deploy and **Install AI Agent Skill**, which teaches Claude Code, Codex, Cursor and other agents to write Sinth for this project.
 - **Integrated terminal** backed by your shell (PowerShell, cmd, bash, zsh), with tabs, search, Ctrl+click links and correct Unicode output.
