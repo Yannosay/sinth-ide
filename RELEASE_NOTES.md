@@ -1,5 +1,10 @@
-Sinth IDE 0.5.1 prepares for the next version of Sinth, which gives hints besides warnings and errors.
+Sinth IDE 0.6 knows Sinth 6.
 
-- Hints have their own color in the editor and in the list of problems, and the status bar counts them when there is nothing more important.
+- Highlighting, completion and explanations for everything new in the language: your own types, `match`, `await` and `try` in markup, transitions, `provide` and `inject`.
+- All 45 components of `sinth:ui`, with their parameters.
+- Completion for `sinth:system` and `sinth:test`, for programs and tests.
+- Names after a dot, such as `text.match(...)`, are no longer colored as keywords.
 
-New in 0.5: setup at the first start, a guided "New project", one [download page](https://sinth.yannosay.com/download) for every system, and many fixes. See the [notes of 0.5.0](https://github.com/Yannosay/sinth-ide/releases/tag/v0.5.0).
+Projects with Sinth 5 keep working. What is new in the language is in the [notes of Sinth 6](https://github.com/Yannosay/sinth/releases/tag/v6.0.0).
+
+New in 0.5: setup at the first start, a guided "New project" and one [download page](https://sinth.yannosay.com/download) for every system.

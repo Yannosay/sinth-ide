@@ -1,22 +1,11 @@
 import type * as Monaco from 'monaco-editor'
 import {
-  SINTH_DIRECTIVES, SINTH_ELEMENTS, SINTH_EVENT_MODIFIERS, SINTH_EVENTS, SINTH_KEYWORDS, SINTH_LANGUAGE_ID,
+  SINTH_DIRECTIVES, SINTH_ELEMENTS, SINTH_EVENT_MODIFIERS, SINTH_EVENTS, SINTH_KEYWORD_DOCS, SINTH_KEYWORDS, SINTH_LANGUAGE_ID,
   SINTH_META_KEYS, SINTH_TYPES, SINTH_UI_COMPONENTS, SINTH_UI_FUNCTIONS,
 } from './constants'
 
 const KEYWORD_DOCS: Readonly<Record<string, string>> = {
-  var: 'Reactive variable: `var num count = 0`. Changing it updates the UI.',
-  const: 'Constant value: `const str API = "https://..."`.',
-  computed: 'Derived value that recalculates automatically: `computed num total = price * qty`.',
-  persist: 'Saves the variable in localStorage: `persist var str theme = "dark"`.',
-  component: 'Reusable UI: `component Card(str title) { ... }`.',
-  function: 'Function with typed parameters: `function add(num a, num b) -> num { return a + b }`.',
-  import: 'Imports components, stores, npm packages, CSS, JSON or fonts.',
-  extern: 'Declares a browser global provided by an external script: `extern Chart`.',
-  watch: 'Runs code when a value changes: `watch query { results = search(value) }`.',
-  onMount: 'Runs once after the page or component is shown.',
-  onDestroy: 'Runs when the component is removed.',
-  bind: 'In component parameters, `bind value` makes the parameter two-way bindable.',
+  ...SINTH_KEYWORD_DOCS,
   $slot: 'Placeholder for the children passed to a component. Named: `$slot(name: "footer")`.',
 }
 
@@ -61,6 +50,8 @@ export function registerSinthProviders(monaco: typeof Monaco): void {
         suggestions.push({ label: 'sinth:data', kind: Kind.Module, insertText: 'sinth:data', range, detail: 'query, request and live for loading data' })
         suggestions.push({ label: 'sinth:env', kind: Kind.Module, insertText: 'sinth:env', range, detail: 'PUBLIC_ environment variables from .env' })
         suggestions.push({ label: 'sinth:desktop', kind: Kind.Module, insertText: 'sinth:desktop', range, detail: 'Native dialogs, files and notifications for desktop apps' })
+        suggestions.push({ label: 'sinth:system', kind: Kind.Module, insertText: 'sinth:system', range, detail: 'Files, arguments and processes for command-line programs' })
+        suggestions.push({ label: 'sinth:test', kind: Kind.Module, insertText: 'sinth:test', range, detail: 'Tests in files ending in .test.sinth' })
         return { suggestions }
       }
 
@@ -88,9 +79,6 @@ export function registerSinthProviders(monaco: typeof Monaco): void {
         }
         for (const ev of SINTH_EVENTS) {
           suggestions.push({ label: ev, kind: Kind.Event, insertText: `${ev}: $0`, insertTextRules: Snippet, range, detail: 'event handler' })
-        }
-        for (const a of ['id', 'href', 'src', 'alt', 'type', 'placeholder', 'name', 'disabled', 'required', 'title', 'target', 'rel', 'ariaLabel']) {
-          suggestions.push({ label: a, kind: Kind.Field, insertText: `${a}: $0`, insertTextRules: Snippet, range, sortText: 'z' + a })
         }
         return { suggestions }
       }
@@ -123,10 +111,10 @@ export function registerSinthProviders(monaco: typeof Monaco): void {
       const w = word.word
       const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn)
       const ns = model.getLineContent(position.lineNumber).slice(0, word.startColumn - 1).match(/([A-Za-z_$][\w$]*)\.$/)
-      if (ns && UI_DOCS[w] && uiNamespaces(model).includes(ns[1])) return { range, contents: [{ value: `**${w}** (sinth:ui)` }, { value: '`' + UI_DOCS[w] + '`' }] }
+      if (ns && UI_DOCS[w] && uiNamespaces(model).includes(ns[1])) return { range, contents: [{ value: `**${w}** (sinth:ui)` }, { value: UI_DOCS[w] }] }
       const element = SINTH_ELEMENTS.find(e => e.name === w)
       if (element) return { range, contents: [{ value: `**${w}** → \`<${element.tag}>\`` }, ...(element.note ? [{ value: element.note }] : [])] }
-      if (SINTH_UI_COMPONENTS[w]) return { range, contents: [{ value: `**${w}** (sinth:ui)` }, { value: '`' + SINTH_UI_COMPONENTS[w] + '`' }] }
+      if (SINTH_UI_COMPONENTS[w]) return { range, contents: [{ value: `**${w}** (sinth:ui)` }, { value: SINTH_UI_COMPONENTS[w] }] }
       if (KEYWORD_DOCS[w]) return { range, contents: [{ value: `**${w}**` }, { value: KEYWORD_DOCS[w] }] }
       if (SINTH_DIRECTIVES[w]) return { range, contents: [{ value: `**${w}:**` }, { value: SINTH_DIRECTIVES[w] }] }
       if (SINTH_META_KEYS[w]) return { range, contents: [{ value: `**${w}** (page metadata)` }, { value: SINTH_META_KEYS[w] }] }

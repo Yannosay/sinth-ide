@@ -50,6 +50,8 @@ export function registerSinthLanguage(monaco: typeof Monaco): void {
         [/([a-z]\w*(?:-\w+)*)(\s*:)(?!:)/, ['attribute.name', 'delimiter']],
         [/[A-Z][\w]*(?:\.[A-Z]\w*)*/, { cases: { '@elements': 'type.element', '@default': 'type.component' } }],
         [/custom-element\b/, 'keyword'],
+        [/(\??\.)([a-z_$][\w$]*)(?=\s*\()/, ['delimiter', 'function']],
+        [/(\??\.)([a-z_$][\w$]*)/, ['delimiter', 'identifier']],
         [/[a-zA-Z_$][\w$]*(?=\s*\()/, { cases: { '@keywords': 'keyword', '@default': 'function' } }],
         [/[a-zA-Z_$][\w$]*/, { cases: { '@keywords': 'keyword', '@types': 'type', '@constants': 'constant', '@default': 'identifier' } }],
         [/0[xX][0-9a-fA-F_]+/, 'number.hex'],
