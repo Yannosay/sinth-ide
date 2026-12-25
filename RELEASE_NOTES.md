@@ -1,3 +1,5 @@
+Fixed in 0.6.1: Run opens the preview again. With Sinth 6.0.0 to 6.0.2 it stayed at "Starting the dev server".
+
 Sinth IDE 0.6 knows Sinth 6.
 
 - Highlighting, completion and explanations for everything new in the language: your own types, `match`, `await` and `try` in markup, transitions, `provide` and `inject`.

@@ -259,6 +259,20 @@ test('Sinth IDE', options, async t => {
       assert.deepEqual(ide.errors, [])
     }),
 
+    ...['Local:   ', '\x1b[90mLocal\x1b[39m    '].map(label => t.test(`Run opens the preview at the address after ${JSON.stringify(label)}`, async () => {
+      const { ide } = await start()
+      await ide.row('pages').waitFor()
+      await ide.page.getByRole('button', { name: 'Run', exact: true }).click()
+      await ide.page.getByRole('button', { name: 'Stop', exact: true }).waitFor()
+      const id = Number(await ide.page.locator('.terminal-instance').last().getAttribute('data-terminal-id'))
+      await ide.emit('terminal-output', { id, data: `  ${label}\x1b[36mhttp://localhost:41` })
+      await ide.page.waitForTimeout(200)
+      assert.equal(await ide.page.locator('.preview__frame').count(), 0)
+      await ide.emit('terminal-output', { id, data: '99/\x1b[39m\r\n' })
+      await ide.page.locator('.preview__frame').waitFor()
+      assert.equal(await ide.page.locator('.preview__frame').getAttribute('src'), 'http://localhost:4199/')
+    })),
+
     t.test('draws no headings over the minimap', async () => {
       const { ide } = await start({ settings: { editorMinimap: true } })
       await ide.row('components').click()

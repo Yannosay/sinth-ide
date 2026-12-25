@@ -37,7 +37,7 @@ export interface TaskRequest {
 }
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g
-const SERVER_URL = /(?:Local|Preview):\s+(https?:\/\/[^\s]+)/
+const SERVER_URL = /(?:Local|Preview):?\s+(https?:\/\/\S+)(?=\s)/
 
 interface Runtime {
   id: number
